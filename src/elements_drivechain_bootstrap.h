@@ -1,5 +1,5 @@
-// Preserve the authenticated historical checkpoint separately from Betanet's
-// empty state immediately before parent activation.
+// The production bootstrap is the authenticated ECX checkpoint immediately
+// before the first parent block with BIP300 state.
 #ifndef BITCOIN_ELEMENTS_DRIVECHAIN_BOOTSTRAP_H
 #define BITCOIN_ELEMENTS_DRIVECHAIN_BOOTSTRAP_H
 #include <array>

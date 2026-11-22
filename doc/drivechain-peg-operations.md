@@ -1,15 +1,13 @@
 # Native slot-24 deposits and withdrawals
 
-This guide applies to the production `-chain=elements` mainnet identity. Use a fresh `elements-native-mainnet-v1` chain data directory. Do not
-point the current binary at a preserved historical chain.
+The v2 Elements chain uses ECX mainnet as its parent. Start with a fresh
+`elements-native-mainnet-v2` data directory. V2 has its own genesis, pegged
+asset and slot-24 declaration.
 
-## ECX mainnet parent replay upgrade
+## ECX mainnet parent rules
 
-The production child keeps its genesis, pegged asset and required slot-24
-proposal. Upgraded validators replay ECX from the authenticated checkpoint at
-height 973727 using the mainnet voting rules. The original child identity
-continues to serialize its historical parameters. Other child profiles keep
-their own rules.
+V2 commits to these rules in its genesis and uses them from the first
+replayed parent block.
 
 | Parent decision | Maximum age in blocks | Votes required |
 | --- | ---: | ---: |
@@ -23,11 +21,10 @@ The five-entry M4 matched the five active slots then. Slot 47 activated at
 984508. The upgraded node still rejects explicit votes of the wrong length.
 [ECX mainnet enforcer rules](https://github.com/LayerTwo-Labs/bip300301_enforcer/blob/v1.0.1/lib/types.rs)
 
-Allow the upgraded node to build fresh derived parent history from the
-checkpoint. Keep the old replay store for rollback. Every validating peer
-must adopt the upgrade to agree on post-checkpoint parent history. Slot-24
-deposit and mining eligibility still require the exact proposal committed
-by the child.
+On first startup, v2 rebuilds its parent history from the authenticated
+checkpoint. A deposit must have been made while the v2 declaration controlled
+slot 24. Earlier deposits remain associated with the declaration active at
+their inclusion height.
 
 ## Identity and transport
 
@@ -87,9 +84,7 @@ credit the entire deposit without an Elements fee. BitWindow's existing fee
 field is the **parent transaction fee**, not an Elements fee.
 
 Manual import remains available after the required active parent depth:
-six confirmations for the mainnet slot-24 identity, counting inclusion as one.
-The frozen identity retains its historical 100-block parameter; the effective
-mainnet confirmation policy is six, without changing that identity.
+six confirmations for the v2 slot-24 identity, counting inclusion as one.
 
 ```sh
 elements-cli -chain=elements -rpcwallet=<wallet> importdrivechaindeposit \

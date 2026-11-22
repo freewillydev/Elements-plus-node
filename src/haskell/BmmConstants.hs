@@ -23,11 +23,7 @@ peginIdentityPins :: [(String,String)]
 peginIdentityPins =
   [("PEGIN_ALPHA_GENESIS","672af009bd90bfc6527a5a9dda4c83aba0048c15cff3697d07e89a7f96fa5bcd"),
    ("PEGIN_PARENT_GENESIS","000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"),
-   ("PEGIN_ALPHA_MANIFEST","fbd55822590e0e7a3389c2316171068b2fe7ddbb35c52aa010159bfbd92d09e6"),
-   ("PEGIN_BETA_GENESIS","fe05f7c76cfb50ef4f5594c761df25581e95a9946a64bc9d8f567235ffa485c9"),
-   ("PEGIN_BETA_MANIFEST","94831880cee118fe5266ebf3945528b370b1a0f668fb76cf2c3ca756b8d1068c"),
-   ("PEGIN_MAINNET_GENESIS","96ea493b3d0b6431c1dc4b6819cd41d5349dd6b73f1f0996202bd95edf399dfc"),
-   ("PEGIN_MAINNET_MANIFEST","d993519f7e1d5a1b09d98a9d3a246711266186bc482ad518771023b66ba9cda0")]
+   ("PEGIN_ALPHA_MANIFEST","fbd55822590e0e7a3389c2316171068b2fe7ddbb35c52aa010159bfbd92d09e6")]
 
 peginIdentityHeader :: String
 peginIdentityHeader = unlines $
@@ -363,10 +359,6 @@ parentRuleCatalog =
 parentRulesHeader :: String
 parentRulesHeader = unlines $
   ["// Generated from BmmConstants.hs; do not edit.",
-   "static_assert(!ElementsDrivechainIdentity::BETANET_EXISTING_ELEMENTS_TEST_PROFILE ||",
-   "(ElementsDrivechainIdentity::PARENT_REPLAY_VERSION == " ++ show betanetReplayVersion ++ " &&",
-   "ElementsDrivechainIdentity::SIDECHAIN_SLOT == " ++ show sidechainSlot ++ "),",
-   "\"Elements test profile requires Betanet replay and slot 24\");",
    "constexpr std::optional<ParentRules> ParentRulesForVersion(uint32_t version) {",
    "switch (version) {"] ++
   ["case " ++ show version ++ ": return ParentRules{" ++ intercalate "," (enums ++ map show texts) ++ "};" |
@@ -375,15 +367,12 @@ parentRulesHeader = unlines $
    "constexpr bool SupportedParentReplayRules(TreasuryOpcode treasury, DrivechainM6ReplayRule m6) {",
    "return " ++ allowed "treasury" [t | (_,t:_:_,_) <- parentRuleCatalog] ++ " && " ++
      allowed "m6" [m | (_,_:m:_,_) <- parentRuleCatalog] ++ ";", "}",
-   "static_assert(ParentRulesForVersion(ElementsDrivechainIdentity::PARENT_REPLAY_VERSION).has_value(),",
-   "\"Frozen identity selects unsupported parent replay rules\");",
+   "static_assert(ElementsDrivechainIdentity::PARENT_REPLAY_VERSION == " ++ show mainnetReplayVersion ++ " &&",
+   "ElementsDrivechainIdentity::SIDECHAIN_SLOT == " ++ show sidechainSlot ++ ",",
+   "\"The built-in Elements network must use the ECX mainnet parent rules and slot 24\");",
    "inline constexpr ParentRules FROZEN_PARENT_RULES = *ParentRulesForVersion(ElementsDrivechainIdentity::PARENT_REPLAY_VERSION);",
    "static_assert(FROZEN_PARENT_RULES.local_rule_domain == ElementsDrivechainIdentity::BIP300301_LOCAL_RULE_DOMAIN,",
-   "\"Frozen identity local rule domain disagrees with replay version\");",
-   "static_assert((ElementsDrivechainIdentity::PARENT_REPLAY_VERSION != " ++ show betanetReplayVersion ++ " &&",
-   "ElementsDrivechainIdentity::PARENT_REPLAY_VERSION != " ++ show mainnetReplayVersion ++ ") ||",
-   "ElementsDrivechainIdentity::SIDECHAIN_SLOT == " ++ show sidechainSlot ++ ",",
-   "\"Beta and ECX mainnet identities must select sidechain slot 24\");"]
+   "\"Frozen identity local rule domain disagrees with replay version\");"]
   where allowed field choices = "(" ++ intercalate " || " [field ++ " == " ++ choice | choice <- nub choices] ++ ")"
 
 -- BIP341 NUMS point H, followed by the frozen V18 staging-renderer domain.

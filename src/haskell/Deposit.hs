@@ -62,7 +62,7 @@ instance Validation NativeAdmissionFlow where
      [(6,(7,-10)),(7,(finish 6,8)),(8,(finish 6,finish 6))])
     where finish code = 65536 + 256 + 8 + code
 
--- Pinned Alpha/Beta identities share facts but retain their original read order.
+-- The historical Alpha reader retains its height-specific depth. ECX mainnet uses the depth committed by the child.
 -- Mode 2 clamps an already-selected depth without reading identity facts.
 data ConfirmationPolicy = ConfirmationPolicy Word32 Int64 Word32 (Word32 -> IO Int32)
 requiredConfirmationDepth :: Word32 -> Word32
@@ -82,8 +82,9 @@ confirmationPolicy mode height configured readFact
     | mode > 2 = pure (-1)
     | mode == 2 = pure (fromIntegral (requiredConfirmationDepth configured))
     | mode == 0 = matches alpha (pure 1) (pure 0)
-    | otherwise = matches [0,1,2,3,8,9,5,7] (pure 6) $
-        if height >= alphaPeginOneConfirmationHeight then matches alpha (pure 1) fallback else fallback
+    | configured == peginIdentityDepth && height >= alphaPeginOneConfirmationHeight =
+        matches alpha (pure 1) fallback
+    | otherwise = fallback
     where
       alpha = [0,1,2,3,4,5,6,7]
       fallback = pure (fromIntegral configured)
@@ -126,9 +127,6 @@ instance Validation ConfirmationSelection where
         5 -> matches parentGenesis "PEGIN_PARENT_GENESIS"
         6 -> matches manifest "PEGIN_ALPHA_MANIFEST"
         7 -> configured == peginIdentityDepth
-        8 -> matches genesis "PEGIN_BETA_GENESIS" || matches genesis "PEGIN_MAINNET_GENESIS"
-        9 -> (matches genesis "PEGIN_BETA_GENESIS" && matches manifest "PEGIN_BETA_MANIFEST") ||
-             (matches genesis "PEGIN_MAINNET_GENESIS" && matches manifest "PEGIN_MAINNET_MANIFEST")
         _ -> error "unknown confirmation identity fact"
 
 selectedConfirmationDepth :: Bool -> NativeBytes -> Word32 -> ExceptT Int32 IO Word32

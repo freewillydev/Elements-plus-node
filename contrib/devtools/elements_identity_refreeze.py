@@ -167,15 +167,6 @@ class Header:
             raise ValueError(f"missing integer constant {name}")
         return _safe_integer_expression(match.group(1))
 
-    def boolean(self, name: str) -> bool:
-        match = re.search(
-            rf"inline constexpr bool\s+{re.escape(name)}\s*\{{(true|false)\}};",
-            self.text,
-        )
-        if not match:
-            raise ValueError(f"missing boolean constant {name}")
-        return match.group(1) == "true"
-
     def array(self, name: str) -> bytes:
         match = re.search(
             rf"inline constexpr std::array<[^>]+>\s+{re.escape(name)}\s*\{{\{{(.*?)\}}\}};",
@@ -497,6 +488,18 @@ def genesis(identity_digest: bytes, header: Header) -> tuple[bytes, bytes]:
 
 
 MAINNET_BOOTSTRAP_DOMAIN = "ELEMENTS_ECX_MAINNET_PARENT_REPLAY_BOOTSTRAP_V1"
+MAINNET_CHECKPOINT_HASH = "0000000000000000000132b722697381ee70f3c565ed8c2168ef68d54e3b4f04"
+MAINNET_CHECKPOINT_CHAINWORK = "000000000000000000000000000000000000000153ffcf078069d421d26612a0"
+MAINNET_ENFORCER_REVISION = "9c82499f91a010e22e3f31755b3799d7da246895"  # v1.0.1
+MAINNET_PEG_AND_REPLAY_RULES = {
+    "PEGIN_MIN_DEPTH": 6,
+    "UNUSED_PROPOSAL_MAX_AGE": 2016,
+    "UNUSED_ACTIVATION_THRESHOLD": 1815,
+    "USED_PROPOSAL_MAX_AGE": 12096,
+    "USED_ACTIVATION_THRESHOLD": 6048,
+    "WITHDRAWAL_BUNDLE_MAX_AGE": 12096,
+    "WITHDRAWAL_BUNDLE_INCLUSION_THRESHOLD": 6048,
+}
 
 
 def mainnet_bootstrap_commitment(header: Header) -> str:
@@ -510,12 +513,15 @@ def mainnet_bootstrap_commitment(header: Header) -> str:
 
 
 def calculate_fresh(header: Header) -> IdentityResult:
-    if header.boolean("BETANET_EXISTING_ELEMENTS_TEST_PROFILE"):
-        raise ValueError("fresh chain cannot reuse the live Betanet proposal")
-    if header.string("DATA_DIR") != "elements-native-mainnet-v1":
+    if header.string("DATA_DIR") != "elements-native-mainnet-v2":
         raise ValueError("fresh child data directory is required")
-    if header.string("P2P_MAGIC_DOMAIN") != "ecash-elements-mainnet-native-slot24-p2p-v1":
+    if header.string("P2P_MAGIC_DOMAIN") != "ecash-elements-mainnet-native-slot24-p2p-v2":
         raise ValueError("fresh child P2P namespace is required")
+    if header.string("BIP300301_ENFORCER_REVISION") != MAINNET_ENFORCER_REVISION:
+        raise ValueError("ECX mainnet v2 requires the v1.0.1 enforcer revision")
+    for field, expected in MAINNET_PEG_AND_REPLAY_RULES.items():
+        if header.integer(field) != expected:
+            raise ValueError(f"ECX mainnet v2 requires {field}={expected}")
     if header.string("PARENT_CHECKPOINT_BOOTSTRAP_STATE_COMMITMENT") != mainnet_bootstrap_commitment(header):
         raise ValueError("parent bootstrap commitment mismatch")
     zero_hash = "00" * 32
@@ -528,8 +534,8 @@ def calculate_fresh(header: Header) -> IdentityResult:
         and header.string("HISTORICAL_ACTIVATION_BLOCK_HASH") == zero_hash
         and header.integer("PARENT_REPLAY_VERSION") == 6
         and header.integer("PARENT_CHECKPOINT_HEIGHT") == 973727
-        and header.string("PARENT_CHECKPOINT_HASH") != header.string("PARENT_GENESIS")
-        and header.string("PARENT_CHECKPOINT_CHAINWORK") != zero_hash
+        and header.string("PARENT_CHECKPOINT_HASH") == MAINNET_CHECKPOINT_HASH
+        and header.string("PARENT_CHECKPOINT_CHAINWORK") == MAINNET_CHECKPOINT_CHAINWORK
         and header.string("PARENT_CHECKPOINT_CTIP_TXID") == zero_hash
         and header.integer("PARENT_CHECKPOINT_CTIP_VOUT") == 0xFFFFFFFF
         and header.integer("PARENT_CHECKPOINT_CTIP_VALUE") == 0
@@ -560,7 +566,7 @@ def calculate_fresh(header: Header) -> IdentityResult:
     pegged = derive_pegged_asset(identity_digest, header.string("PARENT_GENESIS"))
     merkle, genesis_digest = genesis(identity_digest, header)
     return IdentityResult(
-        mode="fresh-native-v1",
+        mode="fresh-native-v2",
         protocol_manifest_hash=display_hash(manifest_digest),
         proposal_description_hex=description.hex(),
         proposal_hash=display_hash(proposal_digest),

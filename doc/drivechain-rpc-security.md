@@ -1,6 +1,6 @@
 # Secure native Drivechain RPC setup
 
-The current network is `-chain=elements`, data subdirectory `elements-native-mainnet-v1`,
+The current network is `-chain=elements`, data subdirectory `elements-native-mainnet-v2`,
 the production identity targeting mainnet slot 24. It requires its own proposal activation.
 See the [generated identity table](drivechain-network-identity.md) and
 [identity and peg operations](drivechain-peg-operations.md).
@@ -31,7 +31,7 @@ containing `user:password`, and cannot be combined with cookie or inline
 credential options. Prefer the rotating cookie for direct parent access.
 Verify the frozen parent checkpoint before using funds.
 
-Elements' own authenticated JSON-RPC defaults to port 7071 and is restricted to
+Elements' own authenticated JSON-RPC defaults to port 7081 and is restricted to
 numeric loopback (IPv4 127/8 or IPv6 ::1). Use its generated cookie. Local
 `rpcauth`/static credentials remain supported for existing clients. Native
 `rest=1` is rejected because that listener bypasses RPC authentication.
@@ -119,9 +119,9 @@ data directory):
 
 ```ini
 drivechainbmmgrpcaddr=127.0.0.1:55051
-drivechainbmmgrpcca=/absolute/path/to/elements-native-mainnet-v1/enforcer-tls/ca.pem
-drivechainbmmgrpccert=/absolute/path/to/elements-native-mainnet-v1/enforcer-tls/elements-client.pem
-drivechainbmmgrpckey=/absolute/path/to/elements-native-mainnet-v1/enforcer-tls/elements-client-key.pem
+drivechainbmmgrpcca=/absolute/path/to/elements-native-mainnet-v2/enforcer-tls/ca.pem
+drivechainbmmgrpccert=/absolute/path/to/elements-native-mainnet-v2/enforcer-tls/elements-client.pem
+drivechainbmmgrpckey=/absolute/path/to/elements-native-mainnet-v2/enforcer-tls/elements-client-key.pem
 drivechainbmmgrpcauthority=enforcer.local
 ```
 

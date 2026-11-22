@@ -32,9 +32,8 @@ bool IsCanonicalElementsProductionIdentity(const CChainParams& params,
 inline constexpr int ALPHA_PEGIN_ONE_CONFIRMATION_HEIGHT{ElementsDrivechainIdentity::ALPHA_PEGIN_ONE_CONFIRMATION_HEIGHT};
 bool HasAlphaPeginOneConfirmationUpgrade(const CChainParams& params);
 /** child_height is the validated block-index height (active tip + 1 for admission).
- * Unknown/negative heights retain the historical Alpha depth; the exact Betanet
- * identity requires six confirmations at every height, including admission.
- * No witness/RPC height override is accepted.
+ * A negative height uses the configured depth. Only the historical Alpha chain
+ * has a height-dependent confirmation rule.
  */
 uint32_t GetDrivechainPeginConfirmationDepth(const CChainParams& params, int child_height = -1);
 /** Copied process-local facts for Haskell confirmation policy; not a chain encoding. */

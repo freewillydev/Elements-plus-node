@@ -33,8 +33,6 @@ using drivechain::DEFAULT_DRIVECHAIN_BMM_BID;
 class ArgsManager;
 /** A named parent wallet never implies permission to spend automatically. */
 bool IsDrivechainAutomaticBiddingEnabled(const ArgsManager& args);
-/** Acknowledge the existing-proposal Betanet test profile, not a production activation. */
-bool CheckDrivechainTestProfileOptIn(const ArgsManager& args, std::string* error = nullptr);
 class CBlock;
 class ChainstateManager;
 namespace interfaces {

@@ -20,10 +20,15 @@ import Test.QuickCheck
 import Withdrawal (wordLE)
 
 pin :: String -> B.ByteString
-pin name = case lookup name peginIdentityPins of
+pin name = case lookup name (peginIdentityPins ++ retiredPins) of
   Nothing -> error "unknown test pin"
   Just text -> B.reverse (B.pack (pairs text))
   where
+    retiredPins =
+      [("PEGIN_BETA_GENESIS","fe05f7c76cfb50ef4f5594c761df25581e95a9946a64bc9d8f567235ffa485c9"),
+       ("PEGIN_BETA_MANIFEST","94831880cee118fe5266ebf3945528b370b1a0f668fb76cf2c3ca756b8d1068c"),
+       ("PEGIN_V1_GENESIS","96ea493b3d0b6431c1dc4b6819cd41d5349dd6b73f1f0996202bd95edf399dfc"),
+       ("PEGIN_V1_MANIFEST","d993519f7e1d5a1b09d98a9d3a246711266186bc482ad518771023b66ba9cda0")]
     pairs [] = []
     pairs (a:b:rest) = read ("0x"++[a,b]) : pairs rest
     pairs _ = error "odd test pin"
@@ -34,9 +39,13 @@ identity alpha depth = D.ConfirmationIdentity (C.pack "elements") True True (Jus
   (pin "PEGIN_PARENT_GENESIS")
   (pin (if alpha then "PEGIN_ALPHA_MANIFEST" else "PEGIN_BETA_MANIFEST")) depth
 
-mainnetIdentity :: Word32 -> D.ConfirmationIdentity
-mainnetIdentity depth = D.ConfirmationIdentity (C.pack "elements") True True (Just 24)
-  (pin "PEGIN_MAINNET_GENESIS") (pin "PEGIN_PARENT_GENESIS") (pin "PEGIN_MAINNET_MANIFEST") depth
+v1Identity :: Word32 -> D.ConfirmationIdentity
+v1Identity depth = D.ConfirmationIdentity (C.pack "elements") True True (Just 24)
+  (pin "PEGIN_V1_GENESIS") (pin "PEGIN_PARENT_GENESIS") (pin "PEGIN_V1_MANIFEST") depth
+
+freshIdentity :: Word32 -> D.ConfirmationIdentity
+freshIdentity depth = D.ConfirmationIdentity (C.pack "elements") True True (Just 24)
+  (B.replicate 32 17) (pin "PEGIN_PARENT_GENESIS") (B.replicate 32 23) depth
 
 encode :: D.ConfirmationSelection -> B.ByteString
 encode (D.ConfirmationSelection _ height (D.ConfirmationIdentity network elementsMode parent slot genesis parentGenesis manifest depth)) =
@@ -52,13 +61,12 @@ encode (D.ConfirmationSelection _ height (D.ConfirmationIdentity network element
 reference :: D.ConfirmationSelection -> Word32
 reference (D.ConfirmationSelection alpha height value@(D.ConfirmationIdentity _ _ _ _ _ _ _ configured))
   | alpha = if value == identity True 100 then 1 else 0
-  | value == identity False 100 || value == mainnetIdentity 100 = 6
   | height >= 64 && value == identity True 100 = 1
   | otherwise = configured
 
 genSelection :: Gen D.ConfirmationSelection
 genSelection = do
-  profile <- elements [identity True,identity False,mainnetIdentity]
+  profile <- elements [identity True,identity False,v1Identity,freshIdentity]
   alpha <- arbitrary
   height <- frequency [(3,elements [minBound,-1,0,63,64,65,maxBound]),(1,arbitrary)]
   depth <- frequency [(3,elements [0,1,6,99,100,101,maxBound]),(1,arbitrary)]
@@ -105,12 +113,12 @@ boundaries :: Property
 boundaries = once $ conjoin
   [let value = D.ConfirmationSelection alpha height (profile depth)
    in validate value === fromIntegral (reference value)
-  | alpha <- [False,True], profile <- [identity True,identity False,mainnetIdentity],
+  | alpha <- [False,True], profile <- [identity True,identity False,v1Identity,freshIdentity],
     height <- [minBound,-1,0,63,64,65,maxBound], depth <- [0,1,6,99,100,101,maxBound]]
 
 malformed :: Property
 malformed = once $ ioProperty $ do
-  let bytes = encode (D.ConfirmationSelection False 64 (identity False 100))
+  let bytes = encode (D.ConfirmationSelection False 64 (freshIdentity 6))
       replace n value = B.take n bytes <> B.singleton value <> B.drop (n+1) bytes
       invalid = [B.take n bytes | n <- [0..B.length bytes-1]] ++ [B.snoc bytes 0] ++
         [replace n 2 | n <- [17,18,19]] ++ [replace 19 0] ++
@@ -123,7 +131,7 @@ malformed = once $ ioProperty $ do
 
 faults :: Property
 faults = once $ ioProperty $ do
-  let bytes = encode (D.ConfirmationSelection False 64 (identity False 100))
+  let bytes = encode (D.ConfirmationSelection False 64 (freshIdentity 6))
   results <- mapM (\fault -> do
     (status,events) <- runWorkflow False bytes fault B.empty
     pure $ conjoin [property (isLeft status),events === take (fault+1) [(0,0),(1,6)]]) [0,1]
@@ -138,7 +146,7 @@ lazyMismatch = once $ property $ isNothing $ interpret
 properties :: [(String,Property)]
 properties = [("confirmation identity / copied fields and independent predicate",selection),
   ("confirmation identity / selected depth publication",workflow),
-  ("confirmation identity / exact Alpha, Beta and mainnet depth boundaries",boundaries),
+  ("confirmation identity / fresh and retired identities use committed depth except historical Alpha",boundaries),
   ("confirmation identity / malformed snapshots never publish",malformed),
   ("confirmation identity / native exceptions and publication framing",faults),
   ("confirmation identity / payload equality before DSL",lazyMismatch)]

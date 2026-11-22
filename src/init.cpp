@@ -1725,7 +1725,6 @@ void SetupServerArgs(ArgsManager& argsman, bool can_listen_ipc)
     argsman.AddArg("-mainchainrpccredentialfile=<file>", "Explicit absolute path to an owner-only POSIX username:password file for a numeric-loopback parent RPC bridge. Mutually exclusive with cookie and inline credential options. Never interprets static credentials as a rotating cookie.", ArgsManager::ALLOW_ANY | ArgsManager::SENSITIVE, OptionsCategory::ELEMENTS);
     argsman.AddArg("-mainchainrpctimeout=<n>", strprintf("Timeout in seconds during mainchain RPC requests, or 0 for no timeout. Native drivechain locked validation requires 1..2 seconds; unlocked startup/replay uses -mainchainrpcbackgroundtimeout. (ordinary-network default: %d; drivechain default: 2)", DEFAULT_HTTP_CLIENT_TIMEOUT), ArgsManager::ALLOW_ANY, OptionsCategory::ELEMENTS);
     argsman.AddArg("-mainchainrpcbackgroundtimeout=<n>", "Timeout in seconds for unlocked native drivechain startup and background parent RPC requests (1..60, default: 30). Existing operation deadlines still cap requests; locked validation retains its short budget. Does not change ordinary-network RPC timeouts.", ArgsManager::ALLOW_ANY, OptionsCategory::ELEMENTS);
-    argsman.AddArg("-acceptbetanettestprofile", "Acknowledge a legacy existing-proposal slot-24 profile that does not commit its genesis or current rules. Required only when that legacy profile is compiled in; does not enable spending or permit other proposals. (default: 0)", ArgsManager::ALLOW_ANY, OptionsCategory::ELEMENTS);
     argsman.AddArg("-drivechainl1blocksync", "Opt in to automatic bids for sidechain blocks containing selected mempool transactions using the explicitly funded -drivechainbmmwallet. Empty candidates do not trigger bids. Bid settings are per-transaction limits, NOT a lifetime budget; use a dedicated wallet with a bounded balance and no automatic refill. Already-submitted bids can still be mined after disabling. (default: 0)", ArgsManager::ALLOW_ANY, OptionsCategory::ELEMENTS);
     argsman.AddArg("-drivechainautodeposit", "Automatically import confirmed native sidechain deposits for all recipients, including external wallets. Fee-free unless L1 explicitly commits an Elements fee; no spending keys required. Uses the authenticated parent index every 30 seconds, independently of block bidding. (default: 1)", ArgsManager::ALLOW_ANY, OptionsCategory::ELEMENTS);
     argsman.AddArg("-drivechainl1blocksyncinterval=<n>", "How often, in seconds, to poll the parent chain when -drivechainl1blocksync is enabled. (default: 10)", ArgsManager::ALLOW_ANY, OptionsCategory::ELEMENTS);
@@ -1952,14 +1951,6 @@ bool IsDrivechainAutomaticBiddingEnabled(const ArgsManager& args)
     return args.GetBoolArg("-drivechainl1blocksync", false);
 }
 
-bool CheckDrivechainTestProfileOptIn(const ArgsManager& args, std::string* error)
-{
-    if (!ElementsDrivechainIdentity::BETANET_EXISTING_ELEMENTS_TEST_PROFILE ||
-        args.GetBoolArg("-acceptbetanettestprofile", false)) return true;
-    if (error) *error = "The production identity requires a matching parent proposal. Set -acceptbetanettestprofile=1 only to acknowledge the legacy existing-proposal profile; its proposal does not commit this child's genesis or replay-v5 rules.";
-    return false;
-}
-
 bool AppInitBasicSetup(const ArgsManager& args, std::atomic<int>& exit_status)
 {
     // ********************************************************* Step 1: setup
@@ -1969,16 +1960,12 @@ bool AppInitBasicSetup(const ArgsManager& args, std::atomic<int>& exit_status)
 #ifndef ELEMENTS_FUNCTIONAL_TEST_ONLY
     std::string identity_error;
     const char* reason = "This binary only supports the built-in -chain=elements production mainnet identity";
-    if (!drivechain::haskell::ParentReplayAll<3>({
+    if (!drivechain::haskell::ParentReplayAll<2>({
         [&] { return drivechain::haskell::NetworkSelectionStatus(
             drivechain::haskell::NetworkSelection::PRODUCTION, args.GetChainName()) == 0; },
         [&] {
             reason = "Refusing to start with a noncanonical Elements production identity: ";
             return IsCanonicalElementsProductionIdentity(Params(), BaseParams(), &identity_error);
-        },
-        [&] {
-            reason = "Refusing implicit use of the existing-proposal test profile: ";
-            return CheckDrivechainTestProfileOptIn(args, &identity_error);
         },
     })) {
         return InitError(Untranslated(strprintf("%s%s", reason, identity_error)));

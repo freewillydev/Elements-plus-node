@@ -6943,11 +6943,11 @@ BOOST_AUTO_TEST_CASE(elements_chain_has_frozen_drivechain_identity)
     const auto base_params = CreateBaseChainParams(CBaseChainParams::ELEMENTS);
 
     BOOST_CHECK_EQUAL(params->NetworkIDString(), "elements");
-    BOOST_CHECK_EQUAL(base_params->DataDir(), "elements-native-mainnet-v1");
-    BOOST_CHECK_EQUAL(base_params->RPCPort(), 7071);
+    BOOST_CHECK_EQUAL(base_params->DataDir(), "elements-native-mainnet-v2");
+    BOOST_CHECK_EQUAL(base_params->RPCPort(), 7081);
     BOOST_CHECK_EQUAL(base_params->MainchainRPCPort(), 28532);
-    BOOST_CHECK_EQUAL(base_params->OnionServiceTargetPort(), 37072);
-    BOOST_CHECK_EQUAL(params->GetDefaultPort(), 7072);
+    BOOST_CHECK_EQUAL(base_params->OnionServiceTargetPort(), 37082);
+    BOOST_CHECK_EQUAL(params->GetDefaultPort(), 7082);
 
     BOOST_CHECK(consensus.elements_mode);
     BOOST_CHECK(consensus.has_parent_chain);
@@ -6966,25 +6966,24 @@ BOOST_AUTO_TEST_CASE(elements_chain_has_frozen_drivechain_identity)
     BOOST_CHECK(consensus.signblockscript == CScript() << OP_TRUE);
     BOOST_CHECK_EQUAL(
         params->HashGenesisBlock(),
-        uint256S("96ea493b3d0b6431c1dc4b6819cd41d5349dd6b73f1f0996202bd95edf399dfc"));
+        uint256S("8a2f31edd04b3f9892d57f4612724ef8ba11e18c6c0c40e4401c72daf639b730"));
     BOOST_CHECK_EQUAL(
         params->GenesisBlock().hashMerkleRoot,
-        uint256S("d192694c3ee58da558cbb3db1d708d5411730cd962dfe846b83786915cd5d96f"));
+        uint256S("df491d402a0e423772c71763360a1554a46980820b145680c9fd472b5ecd54cc"));
     BOOST_CHECK_EQUAL(
         consensus.pegged_asset.GetHex(),
-        "3ed19bb316d05817997992a9e36d3d94289c8f2cb7b86fb620405807964d231f");
+        "4ad631a2f72480feeaa9aa643310760a6b6a167f6a766b1400fc4cc5c603348c");
     BOOST_CHECK_EQUAL(params->GenesisBlock().nTime, 1784334600U);
     BOOST_CHECK(params->HashGenesisBlock() != params->ParentGenesisBlockHash());
     BOOST_CHECK(consensus.subsidy_asset == consensus.pegged_asset);
 
     BOOST_CHECK_EQUAL(
         consensus.drivechain_protocol_manifest_hash,
-        uint256S("d993519f7e1d5a1b09d98a9d3a246711266186bc482ad518771023b66ba9cda0"));
-    BOOST_CHECK(!ElementsDrivechainIdentity::BETANET_EXISTING_ELEMENTS_TEST_PROFILE);
+        uint256S("8a3cc874d837b0ae6665d50b4e00544b83f3a8c51d42cff6bae8f4137ff346a0"));
     BOOST_REQUIRE(consensus.drivechain_proposal_hash.has_value());
     BOOST_CHECK_EQUAL(
         *consensus.drivechain_proposal_hash,
-        uint256S("eb411361c94149bf1b37dc147b17eb87307807c9607ac0a9c85ced151ff90ade"));
+        uint256S("7ade2c59adb54fcf24a614a2978ea73442b1b4d29ac5fc1e55465def5e81fe7b"));
     BOOST_REQUIRE(consensus.drivechain_parent_state_active_proposal_hash.has_value());
     BOOST_CHECK_EQUAL(
         *consensus.drivechain_parent_state_active_proposal_hash,
@@ -7010,11 +7009,11 @@ BOOST_AUTO_TEST_CASE(elements_chain_has_frozen_drivechain_identity)
     BOOST_CHECK_EQUAL(consensus.drivechain_parent_state_ctip_vout, 4294967295U);
     BOOST_CHECK_EQUAL(consensus.drivechain_parent_state_ctip_value, 0);
     BOOST_CHECK_EQUAL(consensus.drivechain_unused_slot_proposal_max_age, 2016U);
-    BOOST_CHECK_EQUAL(consensus.drivechain_unused_slot_activation_threshold, 1008U);
-    BOOST_CHECK_EQUAL(consensus.drivechain_used_slot_proposal_max_age, 26300U);
-    BOOST_CHECK_EQUAL(consensus.drivechain_used_slot_activation_threshold, 13150U);
-    BOOST_CHECK_EQUAL(consensus.drivechain_withdrawal_bundle_max_age, 26300U);
-    BOOST_CHECK_EQUAL(consensus.drivechain_withdrawal_bundle_inclusion_threshold, 13150U);
+    BOOST_CHECK_EQUAL(consensus.drivechain_unused_slot_activation_threshold, 1815U);
+    BOOST_CHECK_EQUAL(consensus.drivechain_used_slot_proposal_max_age, 12096U);
+    BOOST_CHECK_EQUAL(consensus.drivechain_used_slot_activation_threshold, 6048U);
+    BOOST_CHECK_EQUAL(consensus.drivechain_withdrawal_bundle_max_age, 12096U);
+    BOOST_CHECK_EQUAL(consensus.drivechain_withdrawal_bundle_inclusion_threshold, 6048U);
     BOOST_CHECK_EQUAL(consensus.drivechain_parent_state_replay_version, 6U);
     BOOST_CHECK_EQUAL(consensus.drivechain_annex_feature_version, 2U);
     BOOST_CHECK(consensus.drivechain_m6_withdrawal_validation);
@@ -7025,7 +7024,7 @@ BOOST_AUTO_TEST_CASE(elements_chain_has_frozen_drivechain_identity)
     BOOST_CHECK_EQUAL(params->Bech32HRP(), "elements");
     BOOST_CHECK_EQUAL(params->Blech32HRP(), "elementsl");
     BOOST_CHECK_EQUAL(params->ParentBech32HRP(), "bc");
-    BOOST_CHECK_EQUAL(HexStr(params->MessageStart()), "0d5dc8ca");
+    BOOST_CHECK_EQUAL(HexStr(params->MessageStart()), "ff92e927");
     BOOST_CHECK_EQUAL(MAX_BLOCK_WEIGHT, 4'000'000U);
     BOOST_CHECK_EQUAL(MAX_BLOCK_SERIALIZED_SIZE, 4'000'000U);
     BOOST_CHECK_EQUAL(HexStr(params->Base58Prefix(CChainParams::SECRET_KEY)), "37");
@@ -7051,18 +7050,18 @@ public:
     }
 };
 
-BOOST_AUTO_TEST_CASE(mainnet_pegin_requires_six_confirmations_without_changing_identity)
+BOOST_AUTO_TEST_CASE(mainnet_commits_six_pegin_confirmations_from_genesis)
 {
     ArgsManager args;
     // An ordinary configuration override cannot reduce the frozen depth.
     args.ForceSetArg("-peginconfirmationdepth", "0");
-    const auto beta = CreateChainParams(args, CBaseChainParams::ELEMENTS);
-    BOOST_CHECK(!HasAlphaPeginOneConfirmationUpgrade(*beta));
-    BOOST_CHECK_EQUAL(beta->GetConsensus().pegin_min_depth, 100U);
-    BOOST_CHECK_EQUAL(beta->GetConsensus().hashGenesisBlock.GetHex(),
-        "96ea493b3d0b6431c1dc4b6819cd41d5349dd6b73f1f0996202bd95edf399dfc");
+    const auto mainnet = CreateChainParams(args, CBaseChainParams::ELEMENTS);
+    BOOST_CHECK(!HasAlphaPeginOneConfirmationUpgrade(*mainnet));
+    BOOST_CHECK_EQUAL(mainnet->GetConsensus().pegin_min_depth, 6U);
+    BOOST_CHECK_EQUAL(mainnet->GetConsensus().hashGenesisBlock.GetHex(),
+        "8a2f31edd04b3f9892d57f4612724ef8ba11e18c6c0c40e4401c72daf639b730");
     for (const int height : {-1, 0, 63, 64, 65, std::numeric_limits<int>::max()}) {
-        const auto depth = GetDrivechainPeginConfirmationDepth(*beta, height);
+        const auto depth = GetDrivechainPeginConfirmationDepth(*mainnet, height);
         BOOST_CHECK_EQUAL(depth, 6U);
         for (uint32_t parent = 1000; parent < 1005; ++parent) {
             BOOST_CHECK(!HasRequiredDrivechainDepositDepth(1000, parent, depth));
@@ -7111,13 +7110,13 @@ BOOST_AUTO_TEST_CASE(alpha_pegin_depth_upgrade_is_identity_and_height_scoped)
         (other.*mutate)();
         BOOST_CHECK(!HasAlphaPeginOneConfirmationUpgrade(other));
         BOOST_CHECK_EQUAL(GetDrivechainPeginConfirmationDepth(other, 64), 100U);
-        MutatedIdentity beta_other{*CreateChainParams(ArgsManager{}, CBaseChainParams::ELEMENTS)};
-        (beta_other.*mutate)();
-        BOOST_CHECK_EQUAL(GetDrivechainPeginConfirmationDepth(beta_other, 64), 100U);
+        MutatedIdentity mainnet_other{*CreateChainParams(ArgsManager{}, CBaseChainParams::ELEMENTS)};
+        (mainnet_other.*mutate)();
+        BOOST_CHECK_EQUAL(GetDrivechainPeginConfirmationDepth(mainnet_other, 64), 6U);
     }
-    const auto beta = CreateChainParams(ArgsManager{}, CBaseChainParams::ELEMENTS);
+    const auto mainnet = CreateChainParams(ArgsManager{}, CBaseChainParams::ELEMENTS);
     for (bool historical : {false, true}) {
-        MutatedIdentity other{historical ? *alpha : *beta};
+        MutatedIdentity other{historical ? *alpha : *mainnet};
         for (uint32_t depth : {0U, 1U, 6U, 99U, 101U, UINT32_MAX}) {
             other.SetDepth(depth);
             BOOST_CHECK(!HasAlphaPeginOneConfirmationUpgrade(other));
@@ -7150,11 +7149,11 @@ BOOST_AUTO_TEST_CASE(pegin_confirmation_snapshot_exhausts_identity_mutations)
             if (mask & 256) consensus.pegin_min_depth = (mask & 1) ? UINT32_MAX : 0;
         }
     };
-    const auto beta = CreateChainParams(ArgsManager{}, CBaseChainParams::ELEMENTS);
+    const auto mainnet = CreateChainParams(ArgsManager{}, CBaseChainParams::ELEMENTS);
     const HistoricalAlphaDepthParams alpha;
     for (bool historical : {false,true}) for (unsigned mask = 0; mask < 512; ++mask) {
         BOOST_TEST_CONTEXT("historical=" << historical << ", mask=" << mask) {
-            const Identity params{historical ? alpha : *beta, mask};
+            const Identity params{historical ? alpha : *mainnet, mask};
             BOOST_CHECK_EQUAL(HasAlphaPeginOneConfirmationUpgrade(params), historical && mask == 0);
             for (int height : {std::numeric_limits<int>::min(),-1,0,63,64,65,std::numeric_limits<int>::max()}) {
                 const auto expected = mask ? params.GetConsensus().pegin_min_depth :

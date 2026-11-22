@@ -846,9 +846,8 @@ public:
         consensus.mandatory_coinbase_destination = CScript();
         consensus.has_parent_chain = true;
         consensus.drivechain_slot = ElementsDrivechainIdentity::SIDECHAIN_SLOT;
-        // Assert the exact generic Elements proposal derived by replay at the
-        // historical milestones below. This network deliberately uses a distinct
-        // proposal; otherwise both child chains could mint the same later M5.
+        // Slot 24 has no activation at the pre-fork checkpoint. The child can
+        // recognize deposits only after replay authenticates its own proposal.
         consensus.drivechain_parent_state_active_proposal_description = ParseHex(
             ElementsDrivechainIdentity::HISTORICAL_PROPOSAL_DESCRIPTION_HEX);
         consensus.drivechain_parent_state_active_proposal_hash = uint256S(
@@ -862,9 +861,8 @@ public:
         consensus.drivechain_parent_state_activation_block_hash = uint256S(
             ElementsDrivechainIdentity::HISTORICAL_ACTIVATION_BLOCK_HASH);
 
-        // These checkpoint values are assertions over replay from authenticated
-        // parent genesis. They never seed proposal or CTIP state and authorize
-        // no child issuance.
+        // Authenticate the ECX checkpoint header and chainwork before seeding
+        // the empty BIP300 state immediately before the fork.
         consensus.drivechain_parent_state_height =
             ElementsDrivechainIdentity::PARENT_CHECKPOINT_HEIGHT;
         consensus.drivechain_parent_state_hash = uint256S(

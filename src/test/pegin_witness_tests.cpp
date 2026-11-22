@@ -6605,59 +6605,71 @@ BOOST_FIXTURE_TEST_CASE(native_deposit_bc1_recipient, NativeDepositRecipientSetu
 BOOST_FIXTURE_TEST_SUITE(ecx_mainnet_replay_tests, NativeDepositRecipientSetup)
 
 static bool ReplayMainnetBlock(const Bitcoin::CBlock& block, uint32_t height,
-    DrivechainParentReplayState& state, std::string& error)
+    DrivechainParentReplayState& state, std::string& error,
+    std::vector<DrivechainMintableDeposit>* deposits = nullptr)
 {
     const auto& consensus = Params().GetConsensus();
-    const auto rules = GetDrivechainParentReplayThresholds(consensus);
     error.clear();
     return ApplyDrivechainParentBlockState(block, height, *consensus.drivechain_slot,
-        *consensus.drivechain_proposal_hash, rules.unused_proposal_max_age, rules.unused_activation_threshold,
-        rules.used_proposal_max_age, rules.used_activation_threshold, rules.withdrawal_bundle_max_age,
-        rules.withdrawal_bundle_inclusion_threshold, state, nullptr, &error, nullptr, nullptr,
-        drivechain::TreasuryOpcode::NOP8, DrivechainM6ReplayRule::SEQUENTIAL_M6);
+        *consensus.drivechain_proposal_hash,
+        consensus.drivechain_unused_slot_proposal_max_age, consensus.drivechain_unused_slot_activation_threshold,
+        consensus.drivechain_used_slot_proposal_max_age, consensus.drivechain_used_slot_activation_threshold,
+        consensus.drivechain_withdrawal_bundle_max_age, consensus.drivechain_withdrawal_bundle_inclusion_threshold,
+        state, deposits, &error, nullptr, nullptr, drivechain::FROZEN_PARENT_RULES.treasury_opcode,
+        drivechain::FROZEN_PARENT_RULES.m6);
 }
 
-BOOST_AUTO_TEST_CASE(mainnet_replay_identity_and_frozen_child)
+BOOST_AUTO_TEST_CASE(mainnet_v2_replay_store_rejects_both_v1_stores)
 {
     const auto& consensus = Params().GetConsensus();
-    BOOST_CHECK_EQUAL(Params().HashGenesisBlock().GetHex(), "96ea493b3d0b6431c1dc4b6819cd41d5349dd6b73f1f0996202bd95edf399dfc");
-    BOOST_REQUIRE(consensus.drivechain_proposal_hash);
-    BOOST_CHECK_EQUAL(consensus.drivechain_proposal_hash->GetHex(), "eb411361c94149bf1b37dc147b17eb87307807c9607ac0a9c85ced151ff90ade");
-    BOOST_CHECK_EQUAL(consensus.pegged_asset.GetHex(), "3ed19bb316d05817997992a9e36d3d94289c8f2cb7b86fb620405807964d231f");
-    const auto rules = GetDrivechainParentReplayThresholds(consensus);
-    BOOST_REQUIRE(rules.ecx_mainnet_upgrade);
-    BOOST_CHECK_EQUAL(rules.unused_proposal_max_age, 2016U);
-    BOOST_CHECK_EQUAL(rules.unused_activation_threshold, 1815U);
-    BOOST_CHECK_EQUAL(rules.used_proposal_max_age, 12096U);
-    BOOST_CHECK_EQUAL(rules.used_activation_threshold, 6048U);
-    BOOST_CHECK_EQUAL(rules.withdrawal_bundle_max_age, 12096U);
-    BOOST_CHECK_EQUAL(rules.withdrawal_bundle_inclusion_threshold, 6048U);
-
-    const auto previous_id = pegin_witness_tests::OriginalReplayStoreIdentity(consensus);
-    const auto current_id = DrivechainParentReplayStoreIdentity(consensus);
-    BOOST_REQUIRE_EQUAL(previous_id.GetHex(), "8a4c708a927e7dfe5bc140bfa0ec3f3d8bf9d28c91d7d4a22907fe696bfb84d3");
-    BOOST_REQUIRE(current_id != previous_id);
-    DrivechainParentReplayTip old_tip, loaded;
-    old_tip.height = 983699;
-    old_tip.hash = uint256S("000000000000000008cc29d63f16b9c2ee50d839979d4efe42f0ab479b10b068");
-    DrivechainParentReplayStore store(m_args.GetDataDirBase() / "legacy_parent_replay", 1 << 20, true,
+    const auto identity = DrivechainParentReplayStoreIdentity(consensus);
+    BOOST_REQUIRE(identity == pegin_witness_tests::OriginalReplayStoreIdentity(consensus));
+    DrivechainParentReplayTip tip, loaded;
+    tip.height = 983699;
+    tip.hash = uint256S("000000000000000008cc29d63f16b9c2ee50d839979d4efe42f0ab479b10b068");
+    DrivechainParentReplayStore store(m_args.GetDataDirBase() / "prior_parent_replay", 1 << 20, true,
         DrivechainWithdrawalHistoryRule::ALLOW_REPROPOSAL);
     std::string error;
-    BOOST_REQUIRE_MESSAGE(store.Reset(previous_id, old_tip, &error), error);
-    BOOST_REQUIRE(store.Load(previous_id, loaded, &error) == DrivechainReplayStoreLoadStatus::LOADED);
-    BOOST_CHECK(store.Load(current_id, loaded, &error) == DrivechainReplayStoreLoadStatus::IDENTITY_MISMATCH);
+    for (const auto& prior : {
+             uint256S("8a4c708a927e7dfe5bc140bfa0ec3f3d8bf9d28c91d7d4a22907fe696bfb84d3"),
+             uint256S("055b591ca15d8dad630b26d112200a55bd92fa1ec4446d1ab4c51b78ebe9f9da")}) {
+        BOOST_REQUIRE(identity != prior);
+        BOOST_REQUIRE_MESSAGE(store.Reset(prior, tip, &error), error);
+        BOOST_CHECK(store.Load(identity, loaded, &error) == DrivechainReplayStoreLoadStatus::IDENTITY_MISMATCH);
+    }
+}
 
-    auto synthetic = consensus;
-    synthetic.hashGenesisBlock = uint256S("01");
-    const auto custom = GetDrivechainParentReplayThresholds(synthetic);
-    BOOST_CHECK(!custom.ecx_mainnet_upgrade);
-    BOOST_CHECK_EQUAL(custom.unused_proposal_max_age, 2016U);
-    BOOST_CHECK_EQUAL(custom.unused_activation_threshold, 1008U);
-    BOOST_CHECK_EQUAL(custom.used_proposal_max_age, 26300U);
-    BOOST_CHECK_EQUAL(custom.used_activation_threshold, 13150U);
-    BOOST_CHECK_EQUAL(custom.withdrawal_bundle_max_age, 26300U);
-    BOOST_CHECK_EQUAL(custom.withdrawal_bundle_inclusion_threshold, 13150U);
-    BOOST_CHECK(DrivechainParentReplayStoreIdentity(synthetic) == pegin_witness_tests::OriginalReplayStoreIdentity(synthetic));
+BOOST_AUTO_TEST_CASE(mainnet_v2_indexes_deposits_only_after_its_own_proposal_activates)
+{
+    const auto& required = Params().GetConsensus().drivechain_proposal_hash.value();
+    const auto previous_mainnet = uint256S("eb411361c94149bf1b37dc147b17eb87307807c9607ac0a9c85ced151ff90ade");
+    const auto prior_occupant = uint256S("cf249fa80988e337733bbe46f72b0f3a6da8e6d8af3560f93df1bba2cb08f2ae");
+    BOOST_REQUIRE(required != previous_mainnet && required != prior_occupant);
+
+    for (const auto& proposal : {previous_mainnet, prior_occupant, required}) {
+        BOOST_TEST_CONTEXT("slot 24 M2 for " << proposal.GetHex()) {
+            // The final acknowledgement for an unused slot and a same-block M5.
+            DrivechainParentReplayState state;
+            state.pending_proposals.emplace(proposal, DrivechainPendingProposal{1, 1815});
+            auto m2 = ParseHex("d6e1c5df18");
+            m2.insert(m2.end(), proposal.begin(), proposal.end());
+            Bitcoin::CMutableTransaction coinbase;
+            coinbase.vin.emplace_back(Bitcoin::COutPoint(), CScript() << OP_0);
+            coinbase.vout.emplace_back(0, CScript() << OP_RETURN << m2);
+            Bitcoin::CMutableTransaction deposit;
+            deposit.vin.emplace_back(Bitcoin::COutPoint(uint256::ONE, 0));
+            deposit.vout.emplace_back(1000, CScript() << OP_NOP8 << std::vector<unsigned char>{24} << OP_TRUE);
+            deposit.vout.emplace_back(0, CScript() << OP_RETURN << std::vector<unsigned char>{'a'});
+            Bitcoin::CBlock block;
+            block.vtx = {Bitcoin::MakeTransactionRef(coinbase), Bitcoin::MakeTransactionRef(deposit)};
+            std::vector<DrivechainMintableDeposit> deposits;
+            std::string error;
+            BOOST_REQUIRE_MESSAGE(ReplayMainnetBlock(block, 1817, state, error, &deposits), error);
+            BOOST_CHECK(state.active_proposal_hash == proposal);
+            BOOST_CHECK_EQUAL(state.required_proposal_activated, proposal == required);
+            BOOST_CHECK_EQUAL(deposits.size(), proposal == required ? 1U : 0U);
+        }
+    }
 }
 
 BOOST_AUTO_TEST_CASE(mainnet_coinbase_983700_and_shuttle_activation)

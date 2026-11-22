@@ -1055,14 +1055,12 @@ peginConfirmationPolicy = forAll gen $ \(mode,height,configured,flags,fault) -> 
   let match steps = let (accepted,rejected) = span (flags !!) steps
                     in (null rejected,accepted ++ take 1 rejected)
       (alpha,alphaTrace) = match [0,1,2,3,4,5,6,7]
-      (beta,betaTrace) = match [0,1,2,3,8,9,5,7]
       (wanted,script)
         | mode>2 = (-1,[])
         | mode==2 = (fromIntegral (max 1 configured),[])
         | mode==0 = (if alpha then 1 else 0,alphaTrace)
-        | beta = (6,betaTrace)
-        | height>=64 = (if alpha then 1 else fromIntegral configured,betaTrace++alphaTrace)
-        | otherwise = (fromIntegral configured,betaTrace)
+        | configured==100 && height>=64 = (if alpha then 1 else 100,alphaTrace)
+        | otherwise = (fromIntegral configured,[])
       failed = fault>=0 && fault<length script
       planned = if failed then take (fault+1) script else script
       run invoke = do
@@ -1080,12 +1078,12 @@ peginConfirmationPolicy = forAll gen $ \(mode,height,configured,flags,fault) -> 
   malformed <- bracket (wrapPolicyEffect (\_ _ -> pure 2)) freeHaskellFunPtr $ \callback ->
     elements_hs_pegin_confirmation_policy mode height configured callback nullPtr
   pure $ conjoin [direct===(if failed then -1 else wanted,planned),abi===direct,missing=== -1,
-    malformed===(if mode==2 then wanted else -1)]
+    malformed===(if null script then wanted else -1)]
   where
     gen = (,,,,) <$> elements [0,1,2,3,maxBound] <*>
       frequency [(1,arbitrary),(3,elements [minBound,-1,0,63,64,65,2147483647,maxBound])] <*>
       frequency [(1,arbitrary),(3,elements [0,1,6,100,maxBound])] <*>
-      frequency [(1,pure (replicate 10 True)),(1,pure (replicate 8 True ++ [False,False])),(3,vectorOf 10 arbitrary)] <*>
+      frequency [(1,pure (replicate 8 True)),(3,vectorOf 8 arbitrary)] <*>
       choose (-1,16 :: Int)
 
 withdrawalHistoryOrder :: Property

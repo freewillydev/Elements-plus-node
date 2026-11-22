@@ -160,7 +160,7 @@ dispatchMatrix = forAllShrink arbitrary shrink $ \(d,t,n,script,opcode,burn,fee,
     storageResult <- sequence (interpret op Bmm.replaceState)
     encodingResult <- sequence (interpret op Bmm.encodeState)
     pure $ conjoin
-      [confirmationResult === expected i 53 6,
+      [confirmationResult === expected i 53 1,
        interpret op (Validate @DepositDepth) === expected i 0 (validate depth),
        interpret op (Validate @TreasuryScript) === expected i 1 (validate treasury),
        interpret op (Validate @WithdrawalPayout) === expected i 2 (validate payout),

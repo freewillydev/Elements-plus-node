@@ -24,7 +24,6 @@ BOOST_AUTO_TEST_CASE(bidding_requires_independent_explicit_opt_in)
     BOOST_CHECK(!IsDrivechainAutomaticBiddingEnabled(args));
     args.ForceSetArg("-drivechainbmmwallet", "funded-wallet");
     args.ForceSetArg("-drivechainbmmbid", "250");
-    args.ForceSetArg("-acceptbetanettestprofile", "1");
     BOOST_CHECK(!IsDrivechainAutomaticBiddingEnabled(args));
     args.ForceSetArg("-drivechainl1blocksync", "1");
     BOOST_CHECK(IsDrivechainAutomaticBiddingEnabled(args));
@@ -32,18 +31,14 @@ BOOST_AUTO_TEST_CASE(bidding_requires_independent_explicit_opt_in)
     BOOST_CHECK(!IsDrivechainAutomaticBiddingEnabled(args));
 }
 
-BOOST_AUTO_TEST_CASE(fresh_profile_does_not_reuse_the_existing_proposal_exception)
+BOOST_AUTO_TEST_CASE(production_has_no_betanet_startup_opt_in)
 {
-    BOOST_REQUIRE(!ElementsDrivechainIdentity::BETANET_EXISTING_ELEMENTS_TEST_PROFILE);
     ArgsManager args;
+    SetupServerArgs(args);
+    const char* const argv[]{"elementsd", "-acceptbetanettestprofile=1"};
     std::string error;
-    BOOST_CHECK(CheckDrivechainTestProfileOptIn(args, &error));
-    BOOST_CHECK(error.empty());
-    args.ForceSetArg("-acceptbetanettestprofile", "0");
-    BOOST_CHECK(CheckDrivechainTestProfileOptIn(args, nullptr));
-    args.ForceSetArg("-acceptbetanettestprofile", "1");
-    BOOST_CHECK(CheckDrivechainTestProfileOptIn(args, nullptr));
-    BOOST_CHECK(!IsDrivechainAutomaticBiddingEnabled(args));
+    BOOST_CHECK(!args.ParseParameters(2, argv, error));
+    BOOST_CHECK(error.find("-acceptbetanettestprofile") != std::string::npos);
 }
 
 BOOST_AUTO_TEST_CASE(parent_network_rejects_shared_ancestry_and_malformed_replies)
