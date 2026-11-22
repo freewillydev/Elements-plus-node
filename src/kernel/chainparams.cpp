@@ -904,11 +904,8 @@ public:
             ElementsDrivechainIdentity::PARENT_SIGNET_CHALLENGE);
         consensus.pegin_min_depth = ElementsDrivechainIdentity::PEGIN_MIN_DEPTH;
 
-        // Non-circular protocol identity: the M1 human fields carry a manifest
-        // commitment built only from already-fixed parent/replay parameters.
-        // The 32- and 20-byte trailing identifiers are informational under
-        // BIP300, but freezing them makes the proposal reproducible byte-for-byte.
-        // Serialize shared identity fields with their original wire types and order.
+        // The child identity commits to the ECX rules and slot independently of
+        // the declarations authorized by parent replay.
         const auto write_identity_fields = [&](HashWriter& writer) {
             writer
                 << std::string{ElementsDrivechainIdentity::NETWORK_ID}
@@ -969,7 +966,7 @@ public:
                 << consensus.vDeployments[Consensus::DEPLOYMENT_SIMPLICITY].min_activation_height;
         };
         HashWriter manifest_writer{};
-        manifest_writer << std::string{"ELEMENTS_DRIVECHAIN_PROTOCOL_MANIFEST_V13"};
+        manifest_writer << std::string{"ELEMENTS_DRIVECHAIN_PROTOCOL_MANIFEST_V14"};
         write_identity_fields(manifest_writer);
         manifest_writer
             << parentGenesisBlockHash
@@ -999,24 +996,19 @@ public:
             << consensus.drivechain_parent_state_replay_version;
         consensus.drivechain_protocol_manifest_hash = manifest_writer.GetHash();
 
-        const std::string source_domain{"ELEMENTS_DRIVECHAIN_PROTOCOL_SOURCE_V13"};
-        std::vector<unsigned char> source_preimage(
-            source_domain.begin(), source_domain.end());
-        source_preimage.insert(source_preimage.end(),
-                               consensus.drivechain_protocol_manifest_hash.begin(),
-                               consensus.drivechain_protocol_manifest_hash.end());
-        const uint160 source_id = Hash160(source_preimage);
-        std::string proposal_payload{ElementsDrivechainIdentity::PROPOSAL_TEXT};
-        proposal_payload.append(reinterpret_cast<const char*>(consensus.drivechain_protocol_manifest_hash.begin()), 32);
-        proposal_payload.append(reinterpret_cast<const char*>(source_id.begin()), 20);
-        consensus.drivechain_proposal_description = drivechain::haskell::ParseConfigurationField(
-            drivechain::haskell::ConfigurationField::PROPOSAL_DESCRIPTION, proposal_payload,
-            "Invalid Elements proposal payload", "Invalid Elements proposal payload");
+        consensus.drivechain_proposal_description = ParseHex(ElementsDrivechainIdentity::PROPOSAL_DESCRIPTION_HEX);
         consensus.drivechain_proposal_hash = Hash(consensus.drivechain_proposal_description);
+        auto& successors = consensus.drivechain_proposal_successors;
+        for (const char* encoded : ElementsDrivechainIdentity::PROPOSAL_SUCCESSORS) {
+            const auto hash = uint256::FromHex(encoded);
+            if (!hash || hash->IsNull() || *hash == *consensus.drivechain_proposal_hash ||
+                std::find(successors.begin(), successors.end(), *hash) != successors.end()) {
+                throw std::logic_error("Invalid or duplicate Elements+ successor declaration");
+            }
+            successors.push_back(*hash);
+        }
         assert(consensus.drivechain_protocol_manifest_hash == uint256S(
             ElementsDrivechainIdentity::PROTOCOL_MANIFEST_HASH));
-        assert(HexStr(consensus.drivechain_proposal_description) ==
-            ElementsDrivechainIdentity::PROPOSAL_DESCRIPTION_HEX);
         assert(*consensus.drivechain_proposal_hash == uint256S(
             ElementsDrivechainIdentity::PROPOSAL_HASH));
 
@@ -1041,7 +1033,7 @@ public:
         // both the pegged-asset entropy and child genesis transaction.
         const std::vector<unsigned char> base_commitment = CommitToArguments(consensus, m_chain_type.chain_name);
         HashWriter identity_writer{};
-        identity_writer << std::string{"ELEMENTS_DRIVECHAIN_NETWORK_V13"};
+        identity_writer << std::string{"ELEMENTS_DRIVECHAIN_NETWORK_V14"};
         write_identity_fields(identity_writer);
         identity_writer
             << base_commitment
@@ -1051,8 +1043,6 @@ public:
             << *consensus.drivechain_slot
             << consensus.pegin_min_depth
             << consensus.drivechain_protocol_manifest_hash
-            << consensus.drivechain_proposal_description
-            << *consensus.drivechain_proposal_hash
             << consensus.drivechain_parent_state_active_proposal_description
             << *consensus.drivechain_parent_state_active_proposal_hash
             << consensus.drivechain_parent_state_proposal_height
@@ -2426,7 +2416,10 @@ bool IsCanonicalElementsProductionIdentity(const CChainParams& params,
             case 54: return bool(consensus.drivechain_proposal_hash);
             case 55: return consensus.drivechain_protocol_manifest_hash == uint256S(ElementsDrivechainIdentity::PROTOCOL_MANIFEST_HASH);
             case 56: return consensus.drivechain_proposal_description == ParseHex(ElementsDrivechainIdentity::PROPOSAL_DESCRIPTION_HEX);
-            case 57: return *consensus.drivechain_proposal_hash == uint256S(ElementsDrivechainIdentity::PROPOSAL_HASH);
+            case 57: return *consensus.drivechain_proposal_hash == uint256S(ElementsDrivechainIdentity::PROPOSAL_HASH) &&
+                std::equal(consensus.drivechain_proposal_successors.begin(), consensus.drivechain_proposal_successors.end(),
+                    ElementsDrivechainIdentity::PROPOSAL_SUCCESSORS.begin(), ElementsDrivechainIdentity::PROPOSAL_SUCCESSORS.end(),
+                    [](const uint256& actual, const char* expected) { return actual == uint256S(expected); });
             case 58: return bool(consensus.drivechain_parent_state_active_proposal_hash);
             case 59: return consensus.drivechain_parent_state_active_proposal_description == ParseHex(ElementsDrivechainIdentity::HISTORICAL_PROPOSAL_DESCRIPTION_HEX);
             case 60: return *consensus.drivechain_parent_state_active_proposal_hash == uint256S(ElementsDrivechainIdentity::HISTORICAL_PROPOSAL_HASH);

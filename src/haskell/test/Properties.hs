@@ -4581,7 +4581,7 @@ m8AcceptanceWorkflowParity = forAll (listOf (vectorOf 4 (elements [-1,0,1,1,2,ma
 
 m2ProposalWorkflowParity :: Property
 m2ProposalWorkflowParity = forAll ((,,,,,) <$> elements [-2,0,95,96,98,99,100,101,0xffffffff :: Int64]
-  <*> elements [0,1,2,3,65534,65535,0xffffffff :: Int64] <*> arbitrary <*> choose (0,7 :: Int64)
+  <*> elements [0,1,2,3,65534,65535,0xffffffff :: Int64] <*> arbitrary <*> choose (0,15 :: Int64)
   <*> choose (0,6 :: Word32) <*> elements [-1,0,2,4294967297 :: Int64]) $
   \(proposed,votes,used,flags,failure,bad) -> ioProperty $ do
     seen <- newIORef []
@@ -4609,9 +4609,9 @@ m2ProposalWorkflowParity = forAll ((,,,,,) <$> elements [-2,0,95,96,98,99,100,10
               | otherwise -> next 4 0
             4 | r == 1 -> next 5 0
               | otherwise -> done (-1)
-            5 | r < 0 || r > 7 -> done (-1)
+            5 | r < 0 || r > 15 -> done (-1)
               | r == 3 -> done 2
-              | r == 5 -> next 6 0
+              | testBit r 0 && not (testBit r 1) && testBit r 2 -> next 6 0
               | otherwise -> done 0
             _ -> done (if r == 1 then 0 else -1)
     actual <- validate (ParentReplay.M2Proposal 100 4 1 2 2 action)

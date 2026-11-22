@@ -574,9 +574,10 @@ instance Validation M2Proposal where
                       else action 4 0 >>= \published ->
                         if published /= 1 then pure (-1)
                         else action 5 0 >>= \flags ->
-                          if flags < 0 || flags > 7 then pure (-1)
+                          if flags < 0 || flags > 15 then pure (-1)
                           else if not (testBit flags 0) then pure 0
-                          else if testBit flags 1 && not (testBit flags 2) then pure 2
+                          -- After the root wins, accept its current declaration or exactly its next link.
+                          else if testBit flags 1 && not (testBit flags 2 || testBit flags 3) then pure 2
                           else if not (testBit flags 1) && testBit flags 2
                                then completeEntry (action 6 0) else pure 0
 

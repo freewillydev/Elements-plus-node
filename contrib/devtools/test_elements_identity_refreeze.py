@@ -48,15 +48,22 @@ class FreshIdentityTests(unittest.TestCase):
         result = calculate_fresh(self.header)
         self.assertEqual(result, calculate_fresh(Header(IDENTITY_HEADER)))
         assert_current(self.header, result)
-        self.assertEqual(result.genesis_hash, "8a2f31edd04b3f9892d57f4612724ef8ba11e18c6c0c40e4401c72daf639b730")
-        self.assertEqual(result.proposal_hash, "7ade2c59adb54fcf24a614a2978ea73442b1b4d29ac5fc1e55465def5e81fe7b")
-        self.assertEqual(result.pegged_asset, "4ad631a2f72480feeaa9aa643310760a6b6a167f6a766b1400fc4cc5c603348c")
-        self.assertEqual(result.data_dir, "elements-native-mainnet-v2")
-        self.assertEqual(result.p2p_message_start, "ff92e927")
+        self.assertEqual(result.genesis_hash, "339338fc0b0bb0335be328093701858361cfdaad31928825727113f402cc6f68")
+        self.assertEqual(result.proposal_hash, "cf249fa80988e337733bbe46f72b0f3a6da8e6d8af3560f93df1bba2cb08f2ae")
+        self.assertEqual(result.pegged_asset, "15c55e428c298fb593589e4b3e020870913d247f419143d0fc916fffcf0860c1")
+        self.assertEqual(result.data_dir, "elements-native-mainnet-v2-elementsplus")
+        self.assertEqual(result.p2p_message_start, "ec0a7408")
         self.assertEqual(result.p2p_message_start, hash256(result.p2p_magic_domain.encode())[:4].hex())
         self.assertTrue(result.parent_activation_required)
         self.assertFalse(result.future_parent_milestones_committed)
-        self.assertIn(b"native BIP300/301", bytes.fromhex(result.proposal_description_hex))
+        published = (
+            bytes([0, 9]) + b"Elements+" +
+            b"Elements+ on production ECX: confidential transactions and assets "
+            b"with BIP300/BIP301 deposits, withdrawals and merged mining." +
+            bytes.fromhex("4dde32beadd057c8c0b004392278dcf289f44b2d43f27d205c5de16651c14189") +
+            bytes.fromhex("670b7b8a50d8129c37fbbd556ae022967131abd7")
+        )
+        self.assertEqual(bytes.fromhex(result.proposal_description_hex), published)
 
     def test_occupied_slot_reports_effective_mainnet_votes_and_max_age(self):
         result = calculate_fresh(self.header)
@@ -84,6 +91,8 @@ class FreshIdentityTests(unittest.TestCase):
     def test_retired_namespaces_and_enforcer_rejected(self):
         for name, value in (
             ("DATA_DIR", "elements-native-mainnet-v1"),
+            ("DATA_DIR", "elements-native-mainnet-v2"),
+            ("P2P_MAGIC_DOMAIN", "ecash-elements-mainnet-native-slot24-p2p-v2"),
             ("P2P_MAGIC_DOMAIN", "ecash-elements-mainnet-native-slot24-p2p-v1"),
             ("BIP300301_ENFORCER_REVISION", "0e27251ef351a522c72ab9ef079f75e06075390f"),
         ):
@@ -135,14 +144,26 @@ class FreshIdentityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "canonical pre-activation checkpoint"):
             calculate_fresh(self.header)
 
-    def test_namespace_changes_rebind_every_child_identity(self):
+    def test_namespace_rebinds_child_identity_independently_of_parent_declaration(self):
         original = calculate_fresh(self.header)
         replace_field(self.header, "RPC_PORT", 7071)
         changed = calculate_fresh(self.header)
-        for field in ("genesis_hash", "pegged_asset", "proposal_hash", "identity_commitment"):
+        for field in ("genesis_hash", "pegged_asset", "protocol_manifest_hash", "identity_commitment"):
             self.assertNotEqual(getattr(original, field), getattr(changed, field))
         with self.assertRaises(ValueError):
             assert_current(self.header, changed)
+
+    def test_changing_declaration_preserves_child_genesis_and_asset(self):
+        original = calculate_fresh(self.header)
+        replacement = bytes.fromhex(original.proposal_description_hex)[:-20] + bytes.fromhex("ab" * 20)
+        replace_field(self.header, "PROPOSAL_DESCRIPTION_HEX", replacement.hex())
+        replace_field(self.header, "PROPOSAL_HASH", hash256(replacement)[::-1].hex())
+        changed = calculate_fresh(self.header)
+        assert_current(self.header, changed)
+        self.assertNotEqual(original.proposal_hash, changed.proposal_hash)
+        for field in ("genesis_hash", "genesis_merkle_root", "pegged_asset",
+                      "protocol_manifest_hash", "identity_commitment", "p2p_message_start"):
+            self.assertEqual(getattr(original, field), getattr(changed, field))
 
     def test_indexer_bindings(self):
         bindings = indexer_bindings(self.header)
@@ -150,7 +171,7 @@ class FreshIdentityTests(unittest.TestCase):
         self.assertEqual(bindings["sidechain_slot"], 24)
         self.assertEqual(bindings["rpc_port"], 7081)
         self.assertEqual(bindings["p2p_port"], 7082)
-        self.assertEqual(bindings["p2p_magic_u32_le"].to_bytes(4, "little").hex(), "ff92e927")
+        self.assertEqual(bindings["p2p_magic_u32_le"].to_bytes(4, "little").hex(), "ec0a7408")
         self.assertEqual(bindings["native_asset"], self.header.string("PEGGED_ASSET"))
         self.assertEqual(bindings["bech32_hrp"], self.header.string("BECH32_HRP"))
         self.assertEqual(bindings["blech32_hrp"], self.header.string("BLECH32_HRP"))

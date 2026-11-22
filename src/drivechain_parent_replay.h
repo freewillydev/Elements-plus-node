@@ -43,7 +43,8 @@ DrivechainReplayEffects MakeDrivechainParentBlockEffects(
     std::vector<DrivechainSuccessfulWithdrawal>* successful_withdrawals,
     std::vector<DrivechainWithdrawalProposalIdentity>* withdrawal_proposals,
     drivechain::TreasuryOpcode treasury_opcode,
-    DrivechainM6ReplayRule m6_rule);
+    DrivechainM6ReplayRule m6_rule,
+    std::span<const uint256> proposal_successors = {});
 
 /** Persistent tip of the authenticated parent replay. */
 struct DrivechainParentReplayTip {
@@ -90,6 +91,8 @@ public:
 
     // Native effects for direct Haskell composition. The store and referenced
     // inputs/outputs must outlive the session, under the existing replay lock.
+    const fs::path& Directory() const { return m_path; }
+
     DrivechainReplayEffects LoadEffects(const uint256& identity,
         DrivechainParentReplayTip& tip, std::string* error) const;
     DrivechainReplayEffects DepositEffects(const Sidechain::Bitcoin::COutPoint& outpoint,

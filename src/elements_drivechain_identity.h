@@ -28,16 +28,13 @@ namespace ElementsDrivechainIdentity {
 inline constexpr char NETWORK_ID[]{"elements"};
 inline constexpr uint8_t SIDECHAIN_SLOT{24};
 
-// Fresh child profile. An existing parent proposal cannot authorize this chain.
-inline constexpr char PROPOSAL_TEXT[]{"Elements Native ECX mainnet v2; native BIP300/301; replay v6; ECX mainnet voting and withdrawal thresholds; sequential M6; BMM block hash; Simplicity active; slot 24"};
-
-inline constexpr char P2P_MAGIC_DOMAIN[]{"ecash-elements-mainnet-native-slot24-p2p-v2"};
-inline constexpr std::array<uint8_t, 4> P2P_MESSAGE_START{{0xff, 0x92, 0xe9, 0x27}};
+inline constexpr char P2P_MAGIC_DOMAIN[]{"ecash-elements-mainnet-native-slot24-elementsplus-p2p-v2"};
+inline constexpr std::array<uint8_t, 4> P2P_MESSAGE_START{{0xec, 0xa, 0x74, 0x8}};
 inline constexpr uint16_t P2P_PORT{7082};
 inline constexpr uint16_t RPC_PORT{7081};
 inline constexpr uint16_t MAINCHAIN_RPC_PORT{28532};
 inline constexpr uint16_t ONION_TARGET_PORT{37082};
-inline constexpr char DATA_DIR[]{"elements-native-mainnet-v2"};
+inline constexpr char DATA_DIR[]{"elements-native-mainnet-v2-elementsplus"};
 
 // Canonical child coinbase commitment: OP_RETURN || PUSHBYTES_37 ||
 // "ELMTP" || parent_hash_internal_bytes.
@@ -137,13 +134,17 @@ inline constexpr uint64_t CURRENT_BMM_PARENT_MTP_JET_COST_MWU{108};
 
 // Filled from the reproducible CElementsDrivechainParams construction. These
 // strings are compared by the release-mode startup identity gate.
-inline constexpr char PROTOCOL_MANIFEST_HASH[]{"8a3cc874d837b0ae6665d50b4e00544b83f3a8c51d42cff6bae8f4137ff346a0"};
-inline constexpr char PROPOSAL_DESCRIPTION_HEX[]{"0008456c656d656e7473456c656d656e7473204e617469766520454358206d61696e6e65742076323b206e6174697665204249503330302f3330313b207265706c61792076363b20454358206d61696e6e657420766f74696e6720616e64207769746864726177616c207468726573686f6c64733b2073657175656e7469616c204d363b20424d4d20626c6f636b20686173683b2053696d706c6963697479206163746976653b20736c6f74203234a046f37f13f4e8baf6cf421dc5a8f3834b54004e0bd56566aeb037d874c83c8aabb4d71e6766aa125ee85657d0171b7cd09fb844"};
-inline constexpr char PROPOSAL_HASH[]{"7ade2c59adb54fcf24a614a2978ea73442b1b4d29ac5fc1e55465def5e81fe7b"};
-inline constexpr char IDENTITY_COMMITMENT[]{"d955591812300da16f46f25068499e556290dcedc12eadadb8f9576bd5047ec0"};
-inline constexpr char GENESIS_HASH[]{"8a2f31edd04b3f9892d57f4612724ef8ba11e18c6c0c40e4401c72daf639b730"};
-inline constexpr char GENESIS_MERKLE_ROOT[]{"df491d402a0e423772c71763360a1554a46980820b145680c9fd472b5ecd54cc"};
-inline constexpr char PEGGED_ASSET[]{"4ad631a2f72480feeaa9aa643310760a6b6a167f6a766b1400fc4cc5c603348c"};
+inline constexpr char PROTOCOL_MANIFEST_HASH[]{"4d27bc36c0ee6b42c5ae60127afc998ed880e4c0c02d7b8c2ab16730c170ae63"};
+// The published Elements+ v0 M1 for ECX slot 24. Parent replay authenticates its M2.
+inline constexpr char PROPOSAL_DESCRIPTION_HEX[]{"0009456c656d656e74732b456c656d656e74732b206f6e2070726f64756374696f6e204543583a20636f6e666964656e7469616c207472616e73616374696f6e7320616e64206173736574732077697468204249503330302f424950333031206465706f736974732c207769746864726177616c7320616e64206d6572676564206d696e696e672e4dde32beadd057c8c0b004392278dcf289f44b2d43f27d205c5de16651c14189670b7b8a50d8129c37fbbd556ae022967131abd7"};
+inline constexpr char PROPOSAL_HASH[]{"cf249fa80988e337733bbe46f72b0f3a6da8e6d8af3560f93df1bba2cb08f2ae"};
+// Ordered, explicitly recognized M2 replacements of this same child. Each
+// entry still needs its own successful ECX election before it can take effect.
+inline constexpr std::array<const char*, 0> PROPOSAL_SUCCESSORS{};
+inline constexpr char IDENTITY_COMMITMENT[]{"13e64e926862ab13bf74140e2652bf0b1b5e37305ca560e61c8f65c845be761b"};
+inline constexpr char GENESIS_HASH[]{"339338fc0b0bb0335be328093701858361cfdaad31928825727113f402cc6f68"};
+inline constexpr char GENESIS_MERKLE_ROOT[]{"df3b36a60b96492be97c55e3055ab594c781b3537d1f64d3e11490af6b0b0c8c"};
+inline constexpr char PEGGED_ASSET[]{"15c55e428c298fb593589e4b3e020870913d247f419143d0fc916fffcf0860c1"};
 
 } // namespace ElementsDrivechainIdentity
 

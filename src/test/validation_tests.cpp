@@ -6943,7 +6943,7 @@ BOOST_AUTO_TEST_CASE(elements_chain_has_frozen_drivechain_identity)
     const auto base_params = CreateBaseChainParams(CBaseChainParams::ELEMENTS);
 
     BOOST_CHECK_EQUAL(params->NetworkIDString(), "elements");
-    BOOST_CHECK_EQUAL(base_params->DataDir(), "elements-native-mainnet-v2");
+    BOOST_CHECK_EQUAL(base_params->DataDir(), "elements-native-mainnet-v2-elementsplus");
     BOOST_CHECK_EQUAL(base_params->RPCPort(), 7081);
     BOOST_CHECK_EQUAL(base_params->MainchainRPCPort(), 28532);
     BOOST_CHECK_EQUAL(base_params->OnionServiceTargetPort(), 37082);
@@ -6966,24 +6966,25 @@ BOOST_AUTO_TEST_CASE(elements_chain_has_frozen_drivechain_identity)
     BOOST_CHECK(consensus.signblockscript == CScript() << OP_TRUE);
     BOOST_CHECK_EQUAL(
         params->HashGenesisBlock(),
-        uint256S("8a2f31edd04b3f9892d57f4612724ef8ba11e18c6c0c40e4401c72daf639b730"));
+        uint256S("339338fc0b0bb0335be328093701858361cfdaad31928825727113f402cc6f68"));
     BOOST_CHECK_EQUAL(
         params->GenesisBlock().hashMerkleRoot,
-        uint256S("df491d402a0e423772c71763360a1554a46980820b145680c9fd472b5ecd54cc"));
+        uint256S("df3b36a60b96492be97c55e3055ab594c781b3537d1f64d3e11490af6b0b0c8c"));
     BOOST_CHECK_EQUAL(
         consensus.pegged_asset.GetHex(),
-        "4ad631a2f72480feeaa9aa643310760a6b6a167f6a766b1400fc4cc5c603348c");
+        "15c55e428c298fb593589e4b3e020870913d247f419143d0fc916fffcf0860c1");
     BOOST_CHECK_EQUAL(params->GenesisBlock().nTime, 1784334600U);
     BOOST_CHECK(params->HashGenesisBlock() != params->ParentGenesisBlockHash());
     BOOST_CHECK(consensus.subsidy_asset == consensus.pegged_asset);
 
     BOOST_CHECK_EQUAL(
         consensus.drivechain_protocol_manifest_hash,
-        uint256S("8a3cc874d837b0ae6665d50b4e00544b83f3a8c51d42cff6bae8f4137ff346a0"));
+        uint256S("4d27bc36c0ee6b42c5ae60127afc998ed880e4c0c02d7b8c2ab16730c170ae63"));
     BOOST_REQUIRE(consensus.drivechain_proposal_hash.has_value());
     BOOST_CHECK_EQUAL(
         *consensus.drivechain_proposal_hash,
-        uint256S("7ade2c59adb54fcf24a614a2978ea73442b1b4d29ac5fc1e55465def5e81fe7b"));
+        uint256S("cf249fa80988e337733bbe46f72b0f3a6da8e6d8af3560f93df1bba2cb08f2ae"));
+    BOOST_CHECK(Hash(consensus.drivechain_proposal_description) == *consensus.drivechain_proposal_hash);
     BOOST_REQUIRE(consensus.drivechain_parent_state_active_proposal_hash.has_value());
     BOOST_CHECK_EQUAL(
         *consensus.drivechain_parent_state_active_proposal_hash,
@@ -7024,7 +7025,7 @@ BOOST_AUTO_TEST_CASE(elements_chain_has_frozen_drivechain_identity)
     BOOST_CHECK_EQUAL(params->Bech32HRP(), "elements");
     BOOST_CHECK_EQUAL(params->Blech32HRP(), "elementsl");
     BOOST_CHECK_EQUAL(params->ParentBech32HRP(), "bc");
-    BOOST_CHECK_EQUAL(HexStr(params->MessageStart()), "ff92e927");
+    BOOST_CHECK_EQUAL(HexStr(params->MessageStart()), "ec0a7408");
     BOOST_CHECK_EQUAL(MAX_BLOCK_WEIGHT, 4'000'000U);
     BOOST_CHECK_EQUAL(MAX_BLOCK_SERIALIZED_SIZE, 4'000'000U);
     BOOST_CHECK_EQUAL(HexStr(params->Base58Prefix(CChainParams::SECRET_KEY)), "37");
@@ -7059,7 +7060,7 @@ BOOST_AUTO_TEST_CASE(mainnet_commits_six_pegin_confirmations_from_genesis)
     BOOST_CHECK(!HasAlphaPeginOneConfirmationUpgrade(*mainnet));
     BOOST_CHECK_EQUAL(mainnet->GetConsensus().pegin_min_depth, 6U);
     BOOST_CHECK_EQUAL(mainnet->GetConsensus().hashGenesisBlock.GetHex(),
-        "8a2f31edd04b3f9892d57f4612724ef8ba11e18c6c0c40e4401c72daf639b730");
+        "339338fc0b0bb0335be328093701858361cfdaad31928825727113f402cc6f68");
     for (const int height : {-1, 0, 63, 64, 65, std::numeric_limits<int>::max()}) {
         const auto depth = GetDrivechainPeginConfirmationDepth(*mainnet, height);
         BOOST_CHECK_EQUAL(depth, 6U);

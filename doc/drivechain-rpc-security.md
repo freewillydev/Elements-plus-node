@@ -1,7 +1,7 @@
 # Secure native Drivechain RPC setup
 
-The current network is `-chain=elements`, data subdirectory `elements-native-mainnet-v2`,
-the production identity targeting mainnet slot 24. It requires its own proposal activation.
+The current network is `-chain=elements`, data subdirectory `elements-native-mainnet-v2-elementsplus`,
+the production identity targeting mainnet slot 24. Parent replay verifies the Elements+ declaration and its activation.
 See the [generated identity table](drivechain-network-identity.md) and
 [identity and peg operations](drivechain-peg-operations.md).
 
@@ -119,9 +119,9 @@ data directory):
 
 ```ini
 drivechainbmmgrpcaddr=127.0.0.1:55051
-drivechainbmmgrpcca=/absolute/path/to/elements-native-mainnet-v2/enforcer-tls/ca.pem
-drivechainbmmgrpccert=/absolute/path/to/elements-native-mainnet-v2/enforcer-tls/elements-client.pem
-drivechainbmmgrpckey=/absolute/path/to/elements-native-mainnet-v2/enforcer-tls/elements-client-key.pem
+drivechainbmmgrpcca=/absolute/path/to/elements-native-mainnet-v2-elementsplus/enforcer-tls/ca.pem
+drivechainbmmgrpccert=/absolute/path/to/elements-native-mainnet-v2-elementsplus/enforcer-tls/elements-client.pem
+drivechainbmmgrpckey=/absolute/path/to/elements-native-mainnet-v2-elementsplus/enforcer-tls/elements-client-key.pem
 drivechainbmmgrpcauthority=enforcer.local
 ```
 
@@ -264,7 +264,7 @@ Production parent RPC admission requires `getblockhash 973728` to return
 Bitcoin's block at that height and the retired Betanet fork hash are rejected.
 A failed identity check revokes the published replay epoch; a successful check
 alone never grants replay authorization. This operational check does not replace
-or refreeze the immutable child proposal, genesis or parent replay bootstrap.
+or change the pinned declaration history, child genesis or parent replay bootstrap.
 
 ## Reproducing pruned-parent integration checks
 

@@ -1950,11 +1950,36 @@ struct DrivechainParentMessage {
 bool ReadActiveMainchainHash(uint32_t height, uint256& hash, std::string* error);
 bool ReadActiveMainchainHeight(uint32_t& height, std::string* error);
 
+// The parent evidence always retains the elected declaration hash. Validation
+// views identify recognized declarations by the original child proposal.
+const uint256& ValidationProposal(const DrivechainParentReplayState& state, const uint256& root,
+                                  std::span<const uint256> successors)
+{
+    const auto& active = state.active_proposal_hash;
+    if (state.required_proposal_activated && std::find(successors.begin(), successors.end(), active) != successors.end()) {
+        return root;
+    }
+    return active;
+}
+
+bool IsNextProposal(const uint256& current, const uint256& elected,
+                    const uint256& root, std::span<const uint256> successors)
+{
+    auto next = successors.begin();
+    if (current != root) {
+        next = std::find(next, successors.end(), current);
+        if (next == successors.end()) return false;
+        ++next;
+    }
+    return next != successors.end() && *next == elected;
+}
+
 struct DrivechainParentReplayCache {
     bool initialized{false};
     uint64_t epoch{0};
     uint8_t slot{0};
     uint256 proposal_hash;
+    std::vector<uint256> proposal_successors;
     uint256 checkpoint_active_proposal_hash;
     uint256 checkpoint_hash;
     uint16_t unused_proposal_max_age{0};
@@ -1990,7 +2015,8 @@ std::vector<unsigned char> ParentCacheSnapshotBytes(const DrivechainParentReplay
         cache.used_proposal_max_age, cache.used_activation_threshold,
         cache.withdrawal_bundle_max_age, cache.withdrawal_bundle_inclusion_threshold,
         cache.replay_version, cache.height, cache.hash, cache.state.required_proposal_activated,
-        cache.state.active_proposal_hash, cache.state.required_activation_height, fields...);
+        ValidationProposal(cache.state, cache.proposal_hash, cache.proposal_successors),
+        cache.state.required_activation_height, fields...);
 }
 
 std::mutex g_drivechain_parent_replay_mutex;
@@ -2210,6 +2236,8 @@ struct NativeParentBlock {
     std::vector<DrivechainWithdrawalProposalIdentity>* withdrawal_proposals;
     drivechain::TreasuryOpcode treasury_opcode;
     DrivechainM6ReplayRule m6_rule;
+    std::span<const uint256> proposal_successors;
+    uint256 previous_proposal;
     const uint8_t configured_slot = static_cast<uint8_t>(sidechain_slot);
     std::vector<DrivechainSuccessfulWithdrawal> derived_withdrawals;
     std::vector<DrivechainWithdrawalProposalIdentity> derived_proposals;
@@ -2235,7 +2263,7 @@ struct NativeParentBlock {
             const uint64_t flags = uint64_t(drivechain::SupportedParentReplayRules(treasury_opcode,m6_rule)) |
                 (uint64_t(!required_active_proposal.IsNull()) << 1) |
                 (uint64_t(state.required_proposal_activated) << 2) |
-                (uint64_t(state.active_proposal_hash != required_active_proposal) << 3) |
+                (uint64_t(ValidationProposal(state, required_active_proposal, proposal_successors) != required_active_proposal) << 3) |
                 (uint64_t(state.active_proposal_hash.IsNull()) << 4) |
                 (uint64_t(state.ctip.has_value()) << 5);
             auto bytes = words({static_cast<uint64_t>(sidechain_slot),flags,
@@ -2394,9 +2422,16 @@ struct NativeParentBlock {
                     proposal->second.votes = index;
                     active = &SlotActiveProposal(state, message.slot, configured_slot);
                     return !active->IsNull();
-                case 14: *active = message.proposal_hash; pending_proposals->erase(proposal); return 1;
-                case 15: return (message.slot == configured_slot ? 1 : 0) |
-                    (state.required_proposal_activated ? 2 : 0) | (*active == required_active_proposal ? 4 : 0);
+                case 14:
+                    previous_proposal = *active;
+                    *active = message.proposal_hash;
+                    pending_proposals->erase(proposal);
+                    return 1;
+                case 15: {
+                    const auto& expected = state.required_proposal_activated ? previous_proposal : required_active_proposal;
+                    return (message.slot == configured_slot ? 1 : 0) | (state.required_proposal_activated ? 2 : 0) |
+                        (*active == expected ? 4 : 0) | (IsNextProposal(previous_proposal, *active, required_active_proposal, proposal_successors) ? 8 : 0);
+                }
                 case 16:
                     state.required_proposal_activated = true;
                     state.required_activation_height = height;
@@ -2555,7 +2590,7 @@ struct NativeParentBlock {
     std::vector<unsigned char> treasury_native(uint32_t step,uint64_t index,std::span<const unsigned char> input)
     {
         if (step == 1000) return words({block.vtx.size(),uint64_t(state.required_proposal_activated) |
-            (uint64_t(state.active_proposal_hash == required_active_proposal) << 1),MAX_MONEY});
+            (uint64_t(ValidationProposal(state, required_active_proposal, proposal_successors) == required_active_proposal) << 1),MAX_MONEY});
         if (step == 1001) {
             auto& tx = transaction_state.emplace(*block.vtx.at(index));
             auto fields = words({tx.transaction.vin.size(),tx.transaction.vout.size()});
@@ -2735,7 +2770,7 @@ struct NativeParentBlock {
     std::vector<unsigned char> publication_native(uint32_t step,uint64_t,std::span<const unsigned char> retired)
     {
         if (step == 1000) return words({uint64_t(state.required_proposal_activated) |
-            (uint64_t(state.active_proposal_hash == required_active_proposal) << 1) |
+            (uint64_t(ValidationProposal(state, required_active_proposal, proposal_successors) == required_active_proposal) << 1) |
             (uint64_t(successful_withdrawals != nullptr) << 2) | (uint64_t(withdrawal_proposals != nullptr) << 3)});
         if (step >= 21 && step <= 29)
             return {static_cast<unsigned char>(DrivechainParentDeadlineAction(step-20))};
@@ -2809,14 +2844,15 @@ DrivechainReplayEffects MakeDrivechainParentBlockEffects(
     std::vector<DrivechainSuccessfulWithdrawal>* successful_withdrawals,
     std::vector<DrivechainWithdrawalProposalIdentity>* withdrawal_proposals,
     drivechain::TreasuryOpcode treasury_opcode,
-    DrivechainM6ReplayRule m6_rule)
+    DrivechainM6ReplayRule m6_rule,
+    std::span<const uint256> proposal_successors)
 {
     auto native = std::make_shared<NativeParentBlock>(
         block, height, sidechain_slot, required_active_proposal,
         unused_slot_proposal_max_age, unused_slot_activation_threshold,
         used_slot_proposal_max_age, used_slot_activation_threshold,
         withdrawal_bundle_max_age, withdrawal_bundle_inclusion_threshold,
-        state, deposits, error, successful_withdrawals, withdrawal_proposals, treasury_opcode, m6_rule);
+        state, deposits, error, successful_withdrawals, withdrawal_proposals, treasury_opcode, m6_rule, proposal_successors);
     return [native](uint32_t step, uint64_t index, std::span<const unsigned char> input) {
         return (*native)(step,index,input);
     };
@@ -3154,7 +3190,12 @@ struct NativeReplayIdentity {
         case 13: *writer << *consensus.drivechain_slot; return 1;
         case 14: *writer << consensus.drivechain_protocol_manifest_hash; return 1;
         case 15: *writer << consensus.drivechain_proposal_description; return 1;
-        case 16: *writer << *consensus.drivechain_proposal_hash; return 1;
+        case 16:
+            *writer << *consensus.drivechain_proposal_hash;
+            if (!consensus.drivechain_proposal_successors.empty()) {
+                *writer << std::string{"ELEMENTS_ORDERED_PROPOSAL_SUCCESSORS_V1"} << consensus.drivechain_proposal_successors;
+            }
+            return 1;
         case 17: *writer << consensus.drivechain_parent_state_active_proposal_description; return 1;
         case 18: *writer << consensus.drivechain_parent_state_active_proposal_hash.value_or(uint256{}); return 1;
         case 19: *writer << consensus.drivechain_parent_state_proposal_height; return 1;
@@ -3242,6 +3283,7 @@ struct NativeCacheInitialization {
     bool force_rebuild;
     const Consensus::Params& consensus{Params().GetConsensus()};
     uint256 active_genesis, store_identity, expected_bootstrap_commitment, ctip_hash;
+    fs::path store_path;
     std::optional<Bitcoin::CBlock> genesis_block;
     NativeReplayIdentity identity{consensus, {}, {}};
     struct CachedTip {
@@ -3310,7 +3352,8 @@ struct NativeCacheInitialization {
         case 10: return ParentReplayBytes(Action(static_cast<uint32_t>(argument)));
         case 11: return ParentReplayBytes(consensus.drivechain_parent_state_height,
             consensus.drivechain_parent_state_active_proposal_description, consensus.drivechain_parent_state_ctip_txid,
-            cache.proposal_hash, loaded->tip->height, loaded->tip->state.active_proposal_hash,
+            cache.proposal_hash, loaded->tip->height,
+            ValidationProposal(loaded->tip->state, cache.proposal_hash, cache.proposal_successors),
             loaded->tip->state.required_proposal_activated, loaded->tip->state.required_activation_block_hash,
             loaded->tip->state.required_activation_height, loaded->tip->state.ctip.has_value());
         case 12: return ParentReplayBytes(expected_bootstrap_commitment);
@@ -3343,7 +3386,8 @@ struct NativeCacheInitialization {
                 cache.used_proposal_max_age, cache.used_activation_threshold,
                 cache.withdrawal_bundle_max_age, cache.withdrawal_bundle_inclusion_threshold,
                 *genesis_state, nullptr, error, nullptr, nullptr,
-                drivechain::FROZEN_PARENT_RULES.treasury_opcode, drivechain::FROZEN_PARENT_RULES.m6);
+                drivechain::FROZEN_PARENT_RULES.treasury_opcode, drivechain::FROZEN_PARENT_RULES.m6,
+                cache.proposal_successors);
             return block_effects(20480,0,{});
         case 24: block_effects = {}; return {};
         default: throw std::logic_error("invalid cache initialization operation");
@@ -3359,7 +3403,10 @@ struct NativeCacheInitialization {
         case 102: cache.initialized = true; return 1;
         case 103: cache.epoch = ++g_drivechain_parent_replay_epoch_counter; return 1;
         case 104: cache.slot = *consensus.drivechain_slot; return 1;
-        case 105: cache.proposal_hash = *consensus.drivechain_proposal_hash; return 1;
+        case 105:
+            cache.proposal_hash = *consensus.drivechain_proposal_hash;
+            cache.proposal_successors = consensus.drivechain_proposal_successors;
+            return 1;
         case 106: cache.checkpoint_active_proposal_hash = consensus.drivechain_parent_state_active_proposal_hash.value_or(uint256{}); return 1;
         case 107: cache.checkpoint_hash = consensus.drivechain_parent_state_hash; return 1;
         case 108: cache.unused_proposal_max_age = consensus.drivechain_unused_slot_proposal_max_age; return 1;
@@ -3369,11 +3416,21 @@ struct NativeCacheInitialization {
         case 112: cache.withdrawal_bundle_max_age = consensus.drivechain_withdrawal_bundle_max_age; return 1;
         case 113: cache.withdrawal_bundle_inclusion_threshold = consensus.drivechain_withdrawal_bundle_inclusion_threshold; return 1;
         case 114: cache.replay_version = consensus.drivechain_parent_state_replay_version; return 1;
-        case 200: loaded.emplace(); return 1;
-        case 201: return g_drivechain_parent_replay_store != nullptr;
+        case 200: {
+            loaded.emplace();
+            std::string directory{drivechain::PARENT_REPLAY_DIRECTORY};
+            if (!consensus.drivechain_proposal_successors.empty()) {
+                const auto lineage = (HashWriter{} << *consensus.drivechain_proposal_hash
+                    << consensus.drivechain_proposal_successors).GetHash();
+                directory += "-" + lineage.GetHex();
+            }
+            store_path = gArgs.GetDataDirNet() / fs::PathFromString(directory);
+            return 1;
+        }
+        case 201: return g_drivechain_parent_replay_store && g_drivechain_parent_replay_store->Directory() == store_path;
         case 202:
             g_drivechain_parent_replay_store = std::make_unique<DrivechainParentReplayStore>(
-                gArgs.GetDataDirNet() / drivechain::PARENT_REPLAY_DIRECTORY,
+                store_path,
                 DRIVECHAIN_PARENT_REPLAY_DB_CACHE_BYTES,
                 /*wipe=*/gArgs.GetBoolArg("-reindex", false), drivechain::FROZEN_PARENT_RULES.history);
             return 1;
@@ -3430,7 +3487,8 @@ uint32_t ReadReplayCacheIdentity(const DrivechainParentReplayCache& cache,
     case 2: return consensus.drivechain_slot.has_value();
     case 3: return consensus.drivechain_proposal_hash.has_value();
     case 4: return cache.slot == *consensus.drivechain_slot;
-    case 5: return cache.proposal_hash == *consensus.drivechain_proposal_hash;
+    case 5: return cache.proposal_hash == *consensus.drivechain_proposal_hash &&
+        cache.proposal_successors == consensus.drivechain_proposal_successors;
     case 6: return cache.checkpoint_active_proposal_hash == consensus.drivechain_parent_state_active_proposal_hash.value_or(uint256{});
     case 7: return cache.checkpoint_hash == consensus.drivechain_parent_state_hash;
     case 8: return cache.unused_proposal_max_age == consensus.drivechain_unused_slot_proposal_max_age;
@@ -3545,7 +3603,8 @@ bool EnsurePinnedDrivechainParentStateThroughLocked(const uint32_t target_height
                 consensus.drivechain_used_slot_proposal_max_age, consensus.drivechain_used_slot_activation_threshold,
                 consensus.drivechain_withdrawal_bundle_max_age, consensus.drivechain_withdrawal_bundle_inclusion_threshold,
                 *next_state, &*deposits, error, &*successful_withdrawals, &*withdrawal_proposals,
-                drivechain::FROZEN_PARENT_RULES.treasury_opcode, drivechain::FROZEN_PARENT_RULES.m6);
+                drivechain::FROZEN_PARENT_RULES.treasury_opcode, drivechain::FROZEN_PARENT_RULES.m6,
+                cache.proposal_successors);
                 return block_effects(20480,0,{});
             case 28: block_effects = {}; break;
             case 17:

@@ -13,15 +13,15 @@ The previous complete implementation is preserved on
 ## Production Identity
 
 The v2 Elements chain uses ECX mainnet as its parent. Its data subdirectory is
-`elements-native-mainnet-v2`, with P2P port 7082 and RPC port 7081. Start v2
+`elements-native-mainnet-v2-elementsplus`, with P2P port 7082 and RPC port 7081. Start v2
 with fresh chain data and keep wallets associated with their original network.
 The frozen identity is in `src/elements_drivechain_identity.h`; its independent
 serializer is `contrib/devtools/elements_identity_refreeze.py`.
 
-The production identity uses slot 24. Its matching sidechain proposal must be
-activated before the parent can authenticate blocks and peg operations.
-The v2 genesis commits to the ECX activation, withdrawal and peg-in depth rules.
-Historical deposits belong to the proposal active when they were made.
+The genesis and pegged asset commit to ECX mainnet, slot 24 and the child
+consensus rules. Parent replay tracks the elected Elements+ declaration.
+A recognized successor can take over after a successful ECX replacement vote
+while the genesis, asset and earlier eligible deposits retain their identities.
 
 ## Build and Test
 

@@ -316,32 +316,13 @@ def add_replay_fields(writer: HashWriter, header: Header) -> None:
     writer.u32(header.integer("PARENT_REPLAY_VERSION"))
 
 
-def proposal(
-    manifest_digest: bytes,
-    *,
-    source_domain: str,
-    text: str,
-) -> tuple[bytes, bytes]:
-    title = b"Elements"
-    if len(title) > 255:
-        raise ValueError("proposal title exceeds the one-byte BIP300 field")
-    source_id = hashlib.new(
-        "ripemd160", sha256(source_domain.encode("ascii") + manifest_digest)
-    ).digest()
-    description = b"\x00" + bytes([len(title)]) + title + text.encode("ascii")
-    description += manifest_digest + source_id
-    return description, hash256(description)
-
-
 def identity_commitment(
     header: Header,
     manifest_digest: bytes,
-    proposal_description: bytes,
-    proposal_digest: bytes,
     *,
     include_bootstrap: bool = False,
 ) -> bytes:
-    writer = HashWriter().string("ELEMENTS_DRIVECHAIN_NETWORK_V13")
+    writer = HashWriter().string("ELEMENTS_DRIVECHAIN_NETWORK_V14")
     add_common_protocol_fields(
         writer,
         header,
@@ -355,8 +336,6 @@ def identity_commitment(
     add_parent_identity_fields(writer, header)
     writer.u32(header.integer("PEGIN_MIN_DEPTH"))
     writer.raw(manifest_digest)
-    writer.vector(proposal_description)
-    writer.raw(proposal_digest)
     add_historical_parent_fields(writer, header, include_bootstrap=include_bootstrap)
     writer.u16(header.integer("UNUSED_PROPOSAL_MAX_AGE"))
     writer.u16(header.integer("UNUSED_ACTIVATION_THRESHOLD"))
@@ -513,9 +492,9 @@ def mainnet_bootstrap_commitment(header: Header) -> str:
 
 
 def calculate_fresh(header: Header) -> IdentityResult:
-    if header.string("DATA_DIR") != "elements-native-mainnet-v2":
+    if header.string("DATA_DIR") != "elements-native-mainnet-v2-elementsplus":
         raise ValueError("fresh child data directory is required")
-    if header.string("P2P_MAGIC_DOMAIN") != "ecash-elements-mainnet-native-slot24-p2p-v2":
+    if header.string("P2P_MAGIC_DOMAIN") != "ecash-elements-mainnet-native-slot24-elementsplus-p2p-v2":
         raise ValueError("fresh child P2P namespace is required")
     if header.string("BIP300301_ENFORCER_REVISION") != MAINNET_ENFORCER_REVISION:
         raise ValueError("ECX mainnet v2 requires the v1.0.1 enforcer revision")
@@ -543,7 +522,7 @@ def calculate_fresh(header: Header) -> IdentityResult:
     if not preactivation_checkpoint_is_canonical:
         raise ValueError("canonical pre-activation checkpoint is absent")
 
-    manifest = HashWriter().string("ELEMENTS_DRIVECHAIN_PROTOCOL_MANIFEST_V13")
+    manifest = HashWriter().string("ELEMENTS_DRIVECHAIN_PROTOCOL_MANIFEST_V14")
     add_common_protocol_fields(
         manifest, header, p2p_domain=header.string("P2P_MAGIC_DOMAIN"),
         annex_feature_version=header.integer("ANNEX_FEATURE_VERSION"),
@@ -555,14 +534,13 @@ def calculate_fresh(header: Header) -> IdentityResult:
     add_historical_parent_fields(manifest, header, include_bootstrap=True)
     add_replay_fields(manifest, header)
     manifest_digest = manifest.digest()
-    description, proposal_digest = proposal(
-        manifest_digest,
-        source_domain="ELEMENTS_DRIVECHAIN_PROTOCOL_SOURCE_V13",
-        text=header.string("PROPOSAL_TEXT"),
-    )
-    identity_digest = identity_commitment(
-        header, manifest_digest, description, proposal_digest, include_bootstrap=True
-    )
+    # The declaration is evidence for parent replay. A change to it must
+    # leave the child genesis, pegged asset and transport identity stable.
+    description = bytes.fromhex(header.string("PROPOSAL_DESCRIPTION_HEX"))
+    if len(description) < 54 or description[0] != 0 or len(description) < 54 + description[1]:
+        raise ValueError("malformed BIP300 v0 declaration")
+    proposal_digest = hash256(description)
+    identity_digest = identity_commitment(header, manifest_digest, include_bootstrap=True)
     pegged = derive_pegged_asset(identity_digest, header.string("PARENT_GENESIS"))
     merkle, genesis_digest = genesis(identity_digest, header)
     return IdentityResult(

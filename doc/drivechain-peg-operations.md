@@ -1,8 +1,8 @@
 # Native slot-24 deposits and withdrawals
 
 The v2 Elements chain uses ECX mainnet as its parent. Start with a fresh
-`elements-native-mainnet-v2` data directory. V2 has its own genesis, pegged
-asset and slot-24 declaration.
+`elements-native-mainnet-v2-elementsplus` data directory. The published
+Elements+ declaration in slot 24 backs its pegged asset.
 
 ## ECX mainnet parent rules
 
@@ -21,10 +21,18 @@ The five-entry M4 matched the five active slots then. Slot 47 activated at
 984508. The upgraded node still rejects explicit votes of the wrong length.
 [ECX mainnet enforcer rules](https://github.com/LayerTwo-Labs/bip300301_enforcer/blob/v1.0.1/lib/types.rs)
 
-On first startup, v2 rebuilds its parent history from the authenticated
-checkpoint. A deposit must have been made while the v2 declaration controlled
-slot 24. Earlier deposits remain associated with the declaration active at
-their inclusion height.
+On first startup the node replays from the authenticated ECX checkpoint and
+follows the election of the published Elements+ declaration for slot 24.
+Each eligible treasury increase becomes a claim on the child’s pegged asset.
+For a parent witness address, the importer decodes its script and encodes the
+same witness version and program with the Elements address prefix. The
+spending condition and recipient stay the same.
+
+To rotate the declaration, a consensus release adds the successor hash to the
+child’s ordered list of recognized replacements. ECX must then activate that
+declaration under its occupied-slot voting rule. Parent replay preserves
+earlier qualifying deposits, the child genesis and the pegged asset. A local
+operator cannot select a new backing declaration using an RPC or startup flag.
 
 ## Identity and transport
 
@@ -39,7 +47,7 @@ The parent identity is frozen. Sharing Bitcoin's genesis and address
 prefixes does not prove a connected node follows the intended parent fork.
 Verify the checkpoint, enforcer compatibility revision, proposal identity, and
 activation on the intended parent deployment before funding anything.
-The matching production proposal must be activated on the parent.
+The initial declaration and each supported replacement require activation on ECX.
 
 Follow [RPC security](drivechain-rpc-security.md). Parent access requires
 authentication on numeric loopback, preferably a private rotating cookie;

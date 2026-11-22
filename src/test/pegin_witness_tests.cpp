@@ -116,14 +116,15 @@ bool ApplyDrivechainParentBlockState(
     std::vector<DrivechainSuccessfulWithdrawal>* successful_withdrawals = nullptr,
     std::vector<DrivechainWithdrawalProposalIdentity>* withdrawal_proposals = nullptr,
     drivechain::TreasuryOpcode treasury_opcode = drivechain::TreasuryOpcode::NOP5,
-    DrivechainM6ReplayRule m6_rule = DrivechainM6ReplayRule::SINGLE_CONFIGURED_SLOT_M6)
+    DrivechainM6ReplayRule m6_rule = DrivechainM6ReplayRule::SINGLE_CONFIGURED_SLOT_M6,
+    std::span<const uint256> successors = {})
 {
     const auto native = MakeDrivechainParentBlockEffects(
         block, height, sidechain_slot, required_active_proposal,
         unused_slot_proposal_max_age, unused_slot_activation_threshold,
         used_slot_proposal_max_age, used_slot_activation_threshold,
         withdrawal_bundle_max_age, withdrawal_bundle_inclusion_threshold,
-        state, deposits, error, successful_withdrawals, withdrawal_proposals, treasury_opcode, m6_rule);
+        state, deposits, error, successful_withdrawals, withdrawal_proposals, treasury_opcode, m6_rule, successors);
     return drivechain::haskell::ReplayParentBlock(height,
         {unused_slot_proposal_max_age,unused_slot_activation_threshold,used_slot_proposal_max_age,used_slot_activation_threshold},
         withdrawal_bundle_max_age,withdrawal_bundle_inclusion_threshold,static_cast<uint32_t>(treasury_opcode),
@@ -6619,7 +6620,7 @@ static bool ReplayMainnetBlock(const Bitcoin::CBlock& block, uint32_t height,
         drivechain::FROZEN_PARENT_RULES.m6);
 }
 
-BOOST_AUTO_TEST_CASE(mainnet_v2_replay_store_rejects_both_v1_stores)
+BOOST_AUTO_TEST_CASE(mainnet_v2_replay_store_rejects_prior_chain_stores)
 {
     const auto& consensus = Params().GetConsensus();
     const auto identity = DrivechainParentReplayStoreIdentity(consensus);
@@ -6632,42 +6633,84 @@ BOOST_AUTO_TEST_CASE(mainnet_v2_replay_store_rejects_both_v1_stores)
     std::string error;
     for (const auto& prior : {
              uint256S("8a4c708a927e7dfe5bc140bfa0ec3f3d8bf9d28c91d7d4a22907fe696bfb84d3"),
-             uint256S("055b591ca15d8dad630b26d112200a55bd92fa1ec4446d1ab4c51b78ebe9f9da")}) {
+             uint256S("055b591ca15d8dad630b26d112200a55bd92fa1ec4446d1ab4c51b78ebe9f9da"),
+             uint256S("71b8d7fa30470e0e46589b5f3a326478acdf00e783d1da3baa702b31546aac7f")}) {
         BOOST_REQUIRE(identity != prior);
         BOOST_REQUIRE_MESSAGE(store.Reset(prior, tip, &error), error);
         BOOST_CHECK(store.Load(identity, loaded, &error) == DrivechainReplayStoreLoadStatus::IDENTITY_MISMATCH);
     }
 }
 
-BOOST_AUTO_TEST_CASE(mainnet_v2_indexes_deposits_only_after_its_own_proposal_activates)
+BOOST_AUTO_TEST_CASE(mainnet_elementsplus_claim_pays_the_original_ecx_deposit_recipient)
 {
     const auto& required = Params().GetConsensus().drivechain_proposal_hash.value();
-    const auto previous_mainnet = uint256S("eb411361c94149bf1b37dc147b17eb87307807c9607ac0a9c85ced151ff90ade");
-    const auto prior_occupant = uint256S("cf249fa80988e337733bbe46f72b0f3a6da8e6d8af3560f93df1bba2cb08f2ae");
-    BOOST_REQUIRE(required != previous_mainnet && required != prior_occupant);
+    const auto elementsplus = uint256S("cf249fa80988e337733bbe46f72b0f3a6da8e6d8af3560f93df1bba2cb08f2ae");
+    const auto v1 = uint256S("eb411361c94149bf1b37dc147b17eb87307807c9607ac0a9c85ced151ff90ade");
+    const auto draft_v2 = uint256S("7ade2c59adb54fcf24a614a2978ea73442b1b4d29ac5fc1e55465def5e81fe7b");
+    BOOST_REQUIRE(required == elementsplus);
 
-    for (const auto& proposal : {previous_mainnet, prior_occupant, required}) {
+    // Original M5 transaction in ECX block 982956.
+    DataStream bytes{ParseHex(
+        "020000000001013f453a5864f3d63266e916716ffb290b61a264eb12144afed3d9f4e8710a37730000000000fdffffff"
+        "0340420f000000000004b701185100000000000000002c6a2a6263317175726d6b337175783466386c3935673063616b"
+        "6a756a306e63347065396e6d74323577366c7284ad60060000000016001430ec848543779b0fbad5f20a8382fb5e389b"
+        "0b6602473044022032d9f7cc395c6dd934bcd79346c29e03901131927a9765a1e25e5c271f8efddc02203b567db60eb3"
+        "deff858451f213543ddd7c9d2b5a53eb1b9edb291b61bbb14596012102f442f0313fc573d9d9f39128ad548a98e7d8e2"
+        "52245841ad7d5b7370f2d7abc6fe64cd1d")};
+    Bitcoin::CMutableTransaction payment;
+    bytes >> TX_WITH_WITNESS(payment);
+    BOOST_REQUIRE(bytes.empty());
+    BOOST_REQUIRE_EQUAL(payment.GetHash().GetHex(), "b82fcf166164e1ea35d785d26ac996631c0ffa58dbe15933525afb2aaa5b60be");
+    const auto outpoint = Bitcoin::COutPoint(payment.GetHash(), 0);
+    const std::string parent_address{"bc1qurmk3qux4f8l95g0cakjuj0nc4pe9nmt25w6lr"};
+    const std::string child_address{"elements1qurmk3qux4f8l95g0cakjuj0nc4pe9nmt0gx7kp"};
+
+    for (const auto& proposal : {v1, draft_v2, elementsplus}) {
         BOOST_TEST_CONTEXT("slot 24 M2 for " << proposal.GetHex()) {
-            // The final acknowledgement for an unused slot and a same-block M5.
+            // Replay the final M2 and the M5 as separate block transitions.
             DrivechainParentReplayState state;
-            state.pending_proposals.emplace(proposal, DrivechainPendingProposal{1, 1815});
+            state.pending_proposals.emplace(proposal, DrivechainPendingProposal{976704, 1815});
             auto m2 = ParseHex("d6e1c5df18");
             m2.insert(m2.end(), proposal.begin(), proposal.end());
             Bitcoin::CMutableTransaction coinbase;
             coinbase.vin.emplace_back(Bitcoin::COutPoint(), CScript() << OP_0);
             coinbase.vout.emplace_back(0, CScript() << OP_RETURN << m2);
-            Bitcoin::CMutableTransaction deposit;
-            deposit.vin.emplace_back(Bitcoin::COutPoint(uint256::ONE, 0));
-            deposit.vout.emplace_back(1000, CScript() << OP_NOP8 << std::vector<unsigned char>{24} << OP_TRUE);
-            deposit.vout.emplace_back(0, CScript() << OP_RETURN << std::vector<unsigned char>{'a'});
             Bitcoin::CBlock block;
-            block.vtx = {Bitcoin::MakeTransactionRef(coinbase), Bitcoin::MakeTransactionRef(deposit)};
+            block.vtx = {Bitcoin::MakeTransactionRef(coinbase)};
+            block.hashMerkleRoot = coinbase.GetHash();
             std::vector<DrivechainMintableDeposit> deposits;
             std::string error;
-            BOOST_REQUIRE_MESSAGE(ReplayMainnetBlock(block, 1817, state, error, &deposits), error);
+            BOOST_REQUIRE_MESSAGE(ReplayMainnetBlock(block, 978708, state, error, &deposits), error);
             BOOST_CHECK(state.active_proposal_hash == proposal);
-            BOOST_CHECK_EQUAL(state.required_proposal_activated, proposal == required);
-            BOOST_CHECK_EQUAL(deposits.size(), proposal == required ? 1U : 0U);
+            BOOST_REQUIRE(deposits.empty());
+
+            coinbase.vout[0].scriptPubKey = CScript() << OP_TRUE;
+            block.vtx = {Bitcoin::MakeTransactionRef(coinbase), Bitcoin::MakeTransactionRef(payment)};
+            block.hashMerkleRoot = ComputeMerkleRoot({coinbase.GetHash(), payment.GetHash()});
+            BOOST_REQUIRE_MESSAGE(ReplayMainnetBlock(block, 982956, state, error, &deposits), error);
+            if (proposal != elementsplus) {
+                BOOST_CHECK(deposits.empty());
+                continue;
+            }
+            BOOST_REQUIRE_EQUAL(deposits.size(), 1U);
+            const auto& deposit = deposits.front();
+            BOOST_CHECK(deposit.outpoint == outpoint);
+            BOOST_CHECK(deposit.block_hash == block.GetHash());
+            BOOST_CHECK_EQUAL(deposit.block_height, 982956U);
+            BOOST_CHECK_EQUAL(deposit.value, 1'000'000);
+            BOOST_CHECK_EQUAL(std::string(deposit.address.begin(), deposit.address.end()), parent_address);
+
+            const auto claim = CreateNativeDrivechainDeposit(deposit);
+            BOOST_REQUIRE(claim);
+            BOOST_REQUIRE_EQUAL(claim->vout.size(), 1U);
+            const auto& output = claim->vout[0];
+            BOOST_CHECK(output.nAsset.GetAsset() == Params().GetConsensus().pegged_asset);
+            BOOST_CHECK_EQUAL(output.nValue.GetAmount(), 1'000'000);
+            BOOST_CHECK_EQUAL(HexStr(output.scriptPubKey), "0014e0f7688386aa4ff2d10fc76d2e49f3c54392cf6b");
+            CTxDestination destination;
+            BOOST_REQUIRE(ExtractDestination(output.scriptPubKey, destination));
+            BOOST_CHECK_EQUAL(EncodeDestination(destination), child_address);
+            BOOST_CHECK(CheckDrivechainDepositOutputs(*claim, 0, error));
         }
     }
 }
@@ -6784,6 +6827,122 @@ BOOST_AUTO_TEST_CASE(mainnet_withdrawal_approval_and_expiry)
     auto expired = initial;
     BOOST_CHECK(!ReplayMainnetBlock(block, 12098, expired, error));
     BOOST_CHECK_EQUAL(error, strprintf("BIP300 M6 %s was never proposed for slot 24", bundle.GetHex()));
+}
+
+BOOST_AUTO_TEST_CASE(voted_proposal_successor_preserves_deposit_history)
+{
+    const std::vector<unsigned char> root_description{'r'}, next_description{'n'}, last_description{'l'}, foreign_description{'f'};
+    const auto root = Hash(root_description), successor = Hash(next_description);
+    const std::vector<uint256> lineage{successor, Hash(last_description)};
+    auto config = Params().GetConsensus();
+    config.drivechain_proposal_hash = root;
+    config.drivechain_proposal_description = root_description;
+    const auto initial_store_id = DrivechainParentReplayStoreIdentity(config);
+    config.drivechain_proposal_successors = lineage;
+    const auto store_id = DrivechainParentReplayStoreIdentity(config);
+    BOOST_REQUIRE(initial_store_id != store_id);
+    std::reverse(config.drivechain_proposal_successors.begin(), config.drivechain_proposal_successors.end());
+    BOOST_CHECK(store_id != DrivechainParentReplayStoreIdentity(config));
+
+    const auto proposal_message = [](bool vote, const std::vector<unsigned char>& description) {
+        auto payload = ParseHex(vote ? "d6e1c5df18" : "d5e0c4af18");
+        if (vote) {
+            const auto hash = Hash(description);
+            payload.insert(payload.end(), hash.begin(), hash.end());
+        } else {
+            payload.insert(payload.end(), description.begin(), description.end());
+        }
+        return CScript() << OP_RETURN << payload;
+    };
+    DrivechainParentReplayStore store(m_args.GetDataDirBase() / "rotation", 1 << 20, true,
+        DrivechainWithdrawalHistoryRule::ALLOW_REPROPOSAL);
+    DrivechainParentReplayTip tip{0, uint256::ONE, {}};
+    std::string error;
+    BOOST_REQUIRE_MESSAGE(store.Reset(store_id, tip, &error), error);
+    std::vector<DrivechainMintableDeposit> receipts;
+    const auto advance = [&](const CScript& message, CAmount increase = 0) {
+        Bitcoin::CMutableTransaction coinbase;
+        coinbase.vin.emplace_back(Bitcoin::COutPoint(), CScript() << OP_0);
+        coinbase.vout.emplace_back(0, message);
+        Bitcoin::CBlock block;
+        block.hashPrevBlock = tip.hash;
+        block.nNonce = tip.height + 1;
+        block.vtx = {Bitcoin::MakeTransactionRef(coinbase)};
+        if (increase) {
+            Bitcoin::CMutableTransaction payment;
+            payment.vin.emplace_back(tip.state.ctip.value_or(Bitcoin::COutPoint(uint256S("ab"), 0)));
+            const auto treasury = ParseHex("b7011851");
+            payment.vout.emplace_back(tip.state.ctip_value + increase, CScript(treasury.begin(), treasury.end()));
+            const std::string address{"bc1qurmk3qux4f8l95g0cakjuj0nc4pe9nmt25w6lr"};
+            payment.vout.emplace_back(0, CScript() << OP_RETURN << std::vector<unsigned char>(address.begin(), address.end()));
+            block.vtx.push_back(Bitcoin::MakeTransactionRef(payment));
+        }
+        DrivechainParentReplayTip next{tip.height + 1, block.GetHash(), tip.state};
+        std::vector<DrivechainMintableDeposit> deposits;
+        error.clear();
+        if (!ApplyDrivechainParentBlockState(block, next.height, 24, root, 20, 1, 20, 1, 20, 1,
+                next.state, &deposits, &error, nullptr, nullptr, drivechain::FROZEN_PARENT_RULES.treasury_opcode,
+                drivechain::FROZEN_PARENT_RULES.m6, lineage)) return false;
+        if (!store.Append(tip, next, deposits, std::nullopt, &error)) return false;
+        receipts.insert(receipts.end(), deposits.begin(), deposits.end());
+        tip = std::move(next);
+        return true;
+    };
+
+    // A declaration that later becomes a successor may have occupied this
+    // slot under another child before the root. Preserve its parent history.
+    BOOST_REQUIRE_MESSAGE(advance(proposal_message(false, next_description)), error);
+    BOOST_REQUIRE_MESSAGE(advance(proposal_message(true, next_description)), error);
+    BOOST_REQUIRE_MESSAGE(advance(proposal_message(true, next_description), 100), error);
+    BOOST_REQUIRE(tip.state.active_proposal_hash == successor);
+    BOOST_REQUIRE(!tip.state.required_proposal_activated);
+    BOOST_REQUIRE(receipts.empty());
+
+    BOOST_REQUIRE_MESSAGE(advance(proposal_message(false, root_description)), error);
+    BOOST_REQUIRE_MESSAGE(advance(proposal_message(true, root_description)), error);
+    BOOST_REQUIRE_MESSAGE(advance(proposal_message(true, root_description)), error);
+    BOOST_REQUIRE(tip.state.required_proposal_activated);
+    const auto root_height = tip.state.required_activation_height;
+    const auto root_block = tip.state.required_activation_block_hash;
+    const auto reject_final_vote = [&](const std::vector<unsigned char>& description) {
+        auto branch = tip.state;
+        branch.pending_proposals[Hash(description)] = {tip.height - 1, 1};
+        Bitcoin::CMutableTransaction coinbase;
+        coinbase.vin.emplace_back(Bitcoin::COutPoint(), CScript() << OP_0);
+        coinbase.vout.emplace_back(0, proposal_message(true, description));
+        Bitcoin::CBlock block;
+        block.vtx = {Bitcoin::MakeTransactionRef(coinbase)};
+        error.clear();
+        BOOST_CHECK(!ApplyDrivechainParentBlockState(block, tip.height + 1, 24, root, 20, 1, 20, 1, 20, 1,
+            branch, nullptr, &error, nullptr, nullptr, drivechain::FROZEN_PARENT_RULES.treasury_opcode,
+            drivechain::FROZEN_PARENT_RULES.m6, lineage));
+        BOOST_CHECK(error.find("replaced by proposal") != std::string::npos);
+    };
+    reject_final_vote(last_description);
+    BOOST_REQUIRE_MESSAGE(advance(proposal_message(false, next_description), 1000), error);
+    BOOST_REQUIRE_EQUAL(receipts.size(), 1U);
+    BOOST_REQUIRE(tip.state.active_proposal_hash == root);
+    BOOST_REQUIRE_MESSAGE(advance(proposal_message(true, next_description)), error);
+    BOOST_REQUIRE_MESSAGE(advance(proposal_message(true, next_description), 500), error);
+    BOOST_REQUIRE(tip.state.active_proposal_hash == successor);
+    BOOST_CHECK_EQUAL(tip.state.required_activation_height, root_height);
+    BOOST_CHECK(tip.state.required_activation_block_hash == root_block);
+    BOOST_REQUIRE_EQUAL(receipts.size(), 2U);
+    BOOST_CHECK_EQUAL(receipts[0].value, 1000);
+    BOOST_CHECK_EQUAL(receipts[1].value, 500);
+    for (const auto& receipt : receipts) {
+        DrivechainMintableDeposit indexed;
+        BOOST_CHECK(store.ReadDeposit(receipt.outpoint, indexed, &error) == DrivechainReplayStoreReadStatus::FOUND);
+        BOOST_CHECK(indexed.block_hash == receipt.block_hash);
+        BOOST_CHECK_GE(indexed.block_height, root_height);
+    }
+
+    reject_final_vote(root_description);
+    BOOST_REQUIRE_MESSAGE(advance(proposal_message(false, foreign_description)), error);
+    BOOST_REQUIRE_MESSAGE(advance(proposal_message(true, foreign_description)), error);
+    BOOST_CHECK(!advance(proposal_message(true, foreign_description)));
+    BOOST_CHECK(error.find("replaced by proposal") != std::string::npos);
+    BOOST_CHECK(tip.state.active_proposal_hash == successor);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

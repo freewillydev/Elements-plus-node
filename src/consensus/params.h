@@ -207,10 +207,12 @@ struct Params {
      * payload. Validation derives the active proposal and canonical CTIP by
      * replaying authenticated parent blocks from genesis. The launch
      * milestones below are assertions over that derived state, never trusted
-     * assignments, and validation halts if the required slot is later replaced.
+     * assignments. Replacing an activated declaration requires its exact approved successor.
      */
     std::vector<uint8_t> drivechain_proposal_description;
     std::optional<uint256> drivechain_proposal_hash;
+    /** Ordered exact M2 declaration hashes after the root, approved in software. */
+    std::vector<uint256> drivechain_proposal_successors;
     uint256 drivechain_protocol_manifest_hash;
     /** Historical parent milestones asserted during genesis-to-tip replay. */
     std::vector<uint8_t> drivechain_parent_state_active_proposal_description;
