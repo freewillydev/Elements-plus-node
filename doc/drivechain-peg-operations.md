@@ -56,6 +56,12 @@ No command below is authorization to spend real funds.
 
 ## Deposit
 
+An ordinary transfer spends an existing Elements output. It can enter the
+mempool before a slot proposal activates if its inputs, scripts, fees and other
+mempool checks pass. A native peg-in creates a child output against an ECX
+treasury increase. Both mempool admission and block validation require proof
+that the increase belongs to this child chain.
+
 Create/load an Elements wallet and obtain an address that it controls. Create
 the slot-24 M5 deposit through the parent wallet/enforcer, recording the exact
 outpoint and intended destination. The node authenticates parent headers,

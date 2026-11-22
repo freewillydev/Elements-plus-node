@@ -10171,6 +10171,47 @@ BOOST_AUTO_TEST_CASE(native_startup_timeout_publication)
     CheckStartupRejected({{"-blocksdir",missing}},"Specified blocks directory \""+missing+"\" does not exist.","2");
 }
 
+BOOST_AUTO_TEST_CASE(ordinary_spend_enters_mempool_without_parent_proposal)
+{
+    LOCK(cs_main);
+    auto& chainman = *m_node.chainman;
+    auto& chainstate = chainman.ActiveChainstate();
+    BOOST_REQUIRE(Params().GetConsensus().drivechain_slot.has_value());
+    BOOST_REQUIRE_EQUAL(chainstate.m_chain.Height(), 0);
+    BOOST_REQUIRE(!GetDrivechainMempoolParentMtp(chainstate.m_chain.Tip(), Params().GetConsensus()));
+
+    // Seed one ordinary child UTXO. Its witness script needs no signing key.
+    const CScript witness_script = CScript() << OP_TRUE;
+    const CScript output_script = GetScriptForDestination(WitnessV0ScriptHash(witness_script));
+    const COutPoint prevout(Txid::FromUint256(uint256::ONE), 0);
+    chainstate.CoinsTip().AddCoin(prevout, Coin(CTxOut(policyAsset, 20'000, output_script), 0, false), false);
+    CMutableTransaction spend;
+    spend.vin.emplace_back(prevout);
+    spend.vout.emplace_back(policyAsset, 18'000, output_script);
+    spend.vout.emplace_back(policyAsset, 2'000, CScript{});
+    spend.witness.vtxinwit.resize(1);
+    spend.witness.vtxinwit[0].scriptWitness.stack.emplace_back(witness_script.begin(), witness_script.end());
+
+    CMutableTransaction missing_input = spend;
+    missing_input.vin[0].prevout.n = 1;
+    const auto missing = chainman.ProcessTransaction(MakeTransactionRef(missing_input), /*test_accept=*/true);
+    BOOST_REQUIRE(missing.m_result_type == MempoolAcceptResult::ResultType::INVALID);
+    BOOST_CHECK(missing.m_state.GetResult() == TxValidationResult::TX_MISSING_INPUTS);
+
+    CMutableTransaction wrong_witness = spend;
+    wrong_witness.witness.vtxinwit[0].scriptWitness.stack = {{OP_FALSE}};
+    const auto bad_script = chainman.ProcessTransaction(MakeTransactionRef(wrong_witness), /*test_accept=*/true);
+    BOOST_CHECK(bad_script.m_result_type == MempoolAcceptResult::ResultType::INVALID);
+
+    const auto tx = MakeTransactionRef(spend);
+    const auto dry_run = chainman.ProcessTransaction(tx, /*test_accept=*/true);
+    BOOST_REQUIRE_MESSAGE(dry_run.m_result_type == MempoolAcceptResult::ResultType::VALID, dry_run.m_state.ToString());
+    BOOST_CHECK_EQUAL(m_node.mempool->size(), 0U);
+    const auto inserted = chainman.ProcessTransaction(tx);
+    BOOST_REQUIRE_MESSAGE(inserted.m_result_type == MempoolAcceptResult::ResultType::VALID, inserted.m_state.ToString());
+    BOOST_CHECK(m_node.mempool->exists(GenTxid::Txid(tx->GetHash())));
+}
+
 BOOST_AUTO_TEST_CASE(native_candidate_script_precheck)
 {
     LOCK(cs_main);
