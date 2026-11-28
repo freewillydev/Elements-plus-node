@@ -1,5 +1,5 @@
 {-# LANGUAGE TypeApplications #-}
-module ConfirmationDepthTests (properties) where
+module ConfirmationDepthTests (properties, ecxDepthSnapshot) where
 
 import BmmConstants (peginIdentityPins)
 import Control.Exception (SomeException, try)
@@ -20,12 +20,15 @@ import Test.QuickCheck
 import Withdrawal (wordLE)
 
 pin :: String -> B.ByteString
-pin name = case lookup name (peginIdentityPins ++ retiredPins) of
+pin name = case lookup name (fixturePins ++ peginIdentityPins) of
   Nothing -> error "unknown test pin"
   Just text -> B.reverse (B.pack (pairs text))
   where
-    retiredPins =
-      [("PEGIN_BETA_GENESIS","fe05f7c76cfb50ef4f5594c761df25581e95a9946a64bc9d8f567235ffa485c9"),
+    -- The published ECX child and manifest from the slot-24 launch receipt.
+    fixturePins =
+      [("ECX_V2_GENESIS","339338fc0b0bb0335be328093701858361cfdaad31928825727113f402cc6f68"),
+       ("ECX_V2_MANIFEST","4d27bc36c0ee6b42c5ae60127afc998ed880e4c0c02d7b8c2ab16730c170ae63"),
+       ("PEGIN_BETA_GENESIS","fe05f7c76cfb50ef4f5594c761df25581e95a9946a64bc9d8f567235ffa485c9"),
        ("PEGIN_BETA_MANIFEST","94831880cee118fe5266ebf3945528b370b1a0f668fb76cf2c3ca756b8d1068c"),
        ("PEGIN_V1_GENESIS","96ea493b3d0b6431c1dc4b6819cd41d5349dd6b73f1f0996202bd95edf399dfc"),
        ("PEGIN_V1_MANIFEST","d993519f7e1d5a1b09d98a9d3a246711266186bc482ad518771023b66ba9cda0")]
@@ -43,6 +46,13 @@ v1Identity :: Word32 -> D.ConfirmationIdentity
 v1Identity depth = D.ConfirmationIdentity (C.pack "elements") True True (Just 24)
   (pin "PEGIN_V1_GENESIS") (pin "PEGIN_PARENT_GENESIS") (pin "PEGIN_V1_MANIFEST") depth
 
+ecxIdentity :: Word32 -> D.ConfirmationIdentity
+ecxIdentity depth = D.ConfirmationIdentity (C.pack "elements") True True (Just 24)
+  (pin "ECX_V2_GENESIS") (pin "PEGIN_PARENT_GENESIS") (pin "ECX_V2_MANIFEST") depth
+
+ecxDepthSnapshot :: Word32 -> B.ByteString
+ecxDepthSnapshot depth = encode (D.ConfirmationSelection False 0 (ecxIdentity depth))
+
 freshIdentity :: Word32 -> D.ConfirmationIdentity
 freshIdentity depth = D.ConfirmationIdentity (C.pack "elements") True True (Just 24)
   (B.replicate 32 17) (pin "PEGIN_PARENT_GENESIS") (B.replicate 32 23) depth
@@ -57,16 +67,17 @@ encode (D.ConfirmationSelection _ height (D.ConfirmationIdentity network element
     size n | n < 253 = B.singleton (fromIntegral n)
            | otherwise = B.singleton 253 <> wordLE 2 (fromIntegral n)
 
--- Original identity predicate, independent of fact numbering and workflow code.
+-- The expected policy, independent of production fact numbering and workflow code.
 reference :: D.ConfirmationSelection -> Word32
 reference (D.ConfirmationSelection alpha height value@(D.ConfirmationIdentity _ _ _ _ _ _ _ configured))
   | alpha = if value == identity True 100 then 1 else 0
+  | value == ecxIdentity 6 = 1
   | height >= 64 && value == identity True 100 = 1
   | otherwise = configured
 
 genSelection :: Gen D.ConfirmationSelection
 genSelection = do
-  profile <- elements [identity True,identity False,v1Identity,freshIdentity]
+  profile <- elements [identity True,identity False,v1Identity,ecxIdentity,freshIdentity]
   alpha <- arbitrary
   height <- frequency [(3,elements [minBound,-1,0,63,64,65,maxBound]),(1,arbitrary)]
   depth <- frequency [(3,elements [0,1,6,99,100,101,maxBound]),(1,arbitrary)]
@@ -113,8 +124,25 @@ boundaries :: Property
 boundaries = once $ conjoin
   [let value = D.ConfirmationSelection alpha height (profile depth)
    in validate value === fromIntegral (reference value)
-  | alpha <- [False,True], profile <- [identity True,identity False,v1Identity,freshIdentity],
+  | alpha <- [False,True], profile <- [identity True,identity False,v1Identity,ecxIdentity,freshIdentity],
     height <- [minBound,-1,0,63,64,65,maxBound], depth <- [0,1,6,99,100,101,maxBound]]
+
+ecxIdentityFields :: Property
+ecxIdentityFields = once $ conjoin
+  [counterexample field $ execute (Check (D.ConfirmationSelection False 0 amended)) Validate === 6
+  | (field,amended) <-
+      [("network",changed (C.pack "elementsregtest") True True slot genesis parent manifest),
+       ("Elements mode",changed network False True slot genesis parent manifest),
+       ("has parent",changed network True False slot genesis parent manifest),
+       ("no slot",changed network True True Nothing genesis parent manifest),
+       ("slot number",changed network True True (Just 25) genesis parent manifest),
+       ("child genesis",changed network True True slot other parent manifest),
+       ("parent genesis",changed network True True slot genesis other manifest),
+       ("manifest",changed network True True slot genesis parent other)]]
+  where
+    D.ConfirmationIdentity network _ _ slot genesis parent manifest _ = ecxIdentity 6
+    changed n e p s g pg m = D.ConfirmationIdentity n e p s g pg m 6
+    other = B.replicate 32 0
 
 malformed :: Property
 malformed = once $ ioProperty $ do
@@ -146,7 +174,8 @@ lazyMismatch = once $ property $ isNothing $ interpret
 properties :: [(String,Property)]
 properties = [("confirmation identity / copied fields and independent predicate",selection),
   ("confirmation identity / selected depth publication",workflow),
-  ("confirmation identity / fresh and retired identities use committed depth except historical Alpha",boundaries),
+  ("confirmation identity / ECX, historical Alpha, retired and unknown network boundaries",boundaries),
+  ("confirmation identity / each ECX identity field is required",ecxIdentityFields),
   ("confirmation identity / malformed snapshots never publish",malformed),
   ("confirmation identity / native exceptions and publication framing",faults),
   ("confirmation identity / payload equality before DSL",lazyMismatch)]

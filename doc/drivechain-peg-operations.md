@@ -86,19 +86,25 @@ spent key. Missing, reorged or immature evidence cannot authorize an import.
 Disable this local submission service with `-drivechainautodeposit=0`; ordinary
 transaction validation remains enabled.
 
-Discovery reads confirmed parent history, not just the current parent mempool:
-a deposit mined while this node was offline is eligible on a later scan once
-the parent replay catches up and the six-confirmation requirement is met.
-Automatic import creates an Elements mempool transaction, not an immediate
-Elements confirmation. A producer must still include the claim in a block
-with a mined BIP301 commitment. No import RPC call is required for discovery.
+On ECX mainnet v2, a deposit becomes eligible for the Elements mempool as soon
+as authenticated parent replay verifies the slot-24 treasury transition in the
+block containing the deposit. Inclusion counts as one ECX confirmation.
+Replay must establish the deposited amount and destination on the active ECX
+branch. Later treasury transactions may advance the CTIP while the original
+deposit remains claimable. Automatic discovery also picks up deposits mined
+while the node was offline. An Elements producer must include the claim in a
+block with a mined BIP301 commitment to confirm it on Elements.
 
 Existing address-only deposits, including BitWindow deposits, continue to
 credit the entire deposit without an Elements fee. BitWindow's existing fee
 field is the **parent transaction fee**, not an Elements fee.
 
-Manual import remains available after the required active parent depth:
-six confirmations for the v2 slot-24 identity, counting inclusion as one.
+Manual import can submit an eligible claim immediately after replay.
+`getsidechaininfo` reports an effective peg-in confirmation depth of one.
+The historical depth of six in that RPC identifies the original genesis
+setting. Older v2 validators still require six confirmations for a peg-in,
+so using the earlier inclusion rule for block production requires coordination
+with the other validators.
 
 ```sh
 elements-cli -chain=elements -rpcwallet=<wallet> importdrivechaindeposit \

@@ -311,7 +311,8 @@ instance ConfirmationLookup (ConfirmedDeposit a) where
     depth <- D.requiredConfirmationDepth <$> D.selectedConfirmationDepth False native 8
     unless (D.hasDepositDepth height through depth) $ reject
       ("deposit at parent height " ++ show height ++ " does not have " ++ show depth ++
-        " confirmations through authenticated parent height " ++ show through)
+        (if depth == 1 then " confirmation" else " confirmations") ++
+        " through authenticated parent height " ++ show through)
     pure (ConfirmationEvidence view)
 
 instance ConfirmationFinality (ConfirmedDeposit a) where

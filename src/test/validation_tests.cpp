@@ -7051,25 +7051,22 @@ public:
     }
 };
 
-BOOST_AUTO_TEST_CASE(mainnet_commits_six_pegin_confirmations_from_genesis)
+BOOST_AUTO_TEST_CASE(mainnet_accepts_the_first_authenticated_parent_confirmation)
 {
     ArgsManager args;
-    // An ordinary configuration override cannot reduce the frozen depth.
     args.ForceSetArg("-peginconfirmationdepth", "0");
     const auto mainnet = CreateChainParams(args, CBaseChainParams::ELEMENTS);
     BOOST_CHECK(!HasAlphaPeginOneConfirmationUpgrade(*mainnet));
+    // The launch serialization is part of the existing genesis identity.
     BOOST_CHECK_EQUAL(mainnet->GetConsensus().pegin_min_depth, 6U);
     BOOST_CHECK_EQUAL(mainnet->GetConsensus().hashGenesisBlock.GetHex(),
         "339338fc0b0bb0335be328093701858361cfdaad31928825727113f402cc6f68");
     for (const int height : {-1, 0, 63, 64, 65, std::numeric_limits<int>::max()}) {
         const auto depth = GetDrivechainPeginConfirmationDepth(*mainnet, height);
-        BOOST_CHECK_EQUAL(depth, 6U);
-        for (uint32_t parent = 1000; parent < 1005; ++parent) {
-            BOOST_CHECK(!HasRequiredDrivechainDepositDepth(1000, parent, depth));
-        }
-        BOOST_CHECK(HasRequiredDrivechainDepositDepth(1000, 1005, depth));
-        BOOST_CHECK(HasRequiredDrivechainDepositDepth(1000, 1006, depth));
+        BOOST_CHECK_EQUAL(depth, 1U);
         BOOST_CHECK(!HasRequiredDrivechainDepositDepth(1000, 999, depth));
+        BOOST_CHECK(HasRequiredDrivechainDepositDepth(1000, 1000, depth));
+        BOOST_CHECK(HasRequiredDrivechainDepositDepth(1000, 1001, depth));
     }
 }
 
@@ -7121,8 +7118,9 @@ BOOST_AUTO_TEST_CASE(alpha_pegin_depth_upgrade_is_identity_and_height_scoped)
         for (uint32_t depth : {0U, 1U, 6U, 99U, 101U, UINT32_MAX}) {
             other.SetDepth(depth);
             BOOST_CHECK(!HasAlphaPeginOneConfirmationUpgrade(other));
+            const uint32_t expected = !historical && depth == mainnet->GetConsensus().pegin_min_depth ? 1U : depth;
             for (int height : {-1, 63, 64, std::numeric_limits<int>::max()})
-                BOOST_CHECK_EQUAL(GetDrivechainPeginConfirmationDepth(other, height), depth);
+                BOOST_CHECK_EQUAL(GetDrivechainPeginConfirmationDepth(other, height), expected);
         }
     }
     const auto private_chain = CreateChainParams(ArgsManager{}, "elementsregtest");
@@ -7158,7 +7156,7 @@ BOOST_AUTO_TEST_CASE(pegin_confirmation_snapshot_exhausts_identity_mutations)
             BOOST_CHECK_EQUAL(HasAlphaPeginOneConfirmationUpgrade(params), historical && mask == 0);
             for (int height : {std::numeric_limits<int>::min(),-1,0,63,64,65,std::numeric_limits<int>::max()}) {
                 const auto expected = mask ? params.GetConsensus().pegin_min_depth :
-                    !historical ? 6U : height >= 64 ? 1U : 100U;
+                    !historical || height >= 64 ? 1U : 100U;
                 BOOST_CHECK_EQUAL(GetDrivechainPeginConfirmationDepth(params,height),expected);
                 const auto& network = params.NetworkIDString();
                 BOOST_CHECK_EQUAL(PeginConfirmationSnapshot(params,height).size(),

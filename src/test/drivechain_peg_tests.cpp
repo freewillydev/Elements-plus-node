@@ -4844,13 +4844,22 @@ BOOST_AUTO_TEST_CASE(confirmed_deposit_fold_uses_native_store_and_preserves_life
     const DrivechainParentReplayTip seed{100,checkpoint,{}}, tip{101,block,{}};
     BOOST_REQUIRE(store.Reset(proposal,seed,&error));
     BOOST_REQUIRE(store.Append(seed,tip,{record},std::nullopt,{}, {},&error));
+    const auto mainnet = CreateChainParams(ArgsManager{}, ChainType::ELEMENTS);
+    const auto mainnet_depth = PeginConfirmationSnapshot(*mainnet, 0);
     const auto key = [&](uint32_t version) {
         return bytes(true,uint8_t{24},true,proposal,checkpoint,checkpoint,
             uint16_t{2},uint16_t{1},uint16_t{4},uint16_t{3},uint16_t{6},uint16_t{5},version);
     };
     // Exercise the real recoverable database closure, not a second fake lookup.
-    for (unsigned mode = 0; mode <= 22; ++mode) for (unsigned flags = 0; flags < 4; ++flags) {
+    for (unsigned mode = 0; mode <= 23; ++mode) for (unsigned flags = 0; flags < 4; ++flags) {
         const bool budget = flags != 0, anchored = flags >= 2, explicit_target = flags == 3;
+        // Check a current deposit, absent outpoint, mismatched claim and
+        // stale parent hash on the very first eligible block. Mode 23
+        // exposes the indexed deposit before the selected parent anchor reaches it.
+        const bool first_confirmation = mode == 0 || mode == 11 || mode == 14 || mode == 19;
+        const uint32_t through = mode == 23 ? seed.height : first_confirmation ? tip.height : 110U;
+        const auto& through_hash = through == seed.height ? checkpoint : block;
+        const bool finality_fault = mode == 21 || mode == 22;
         const uint32_t activation = mode == 9 ? 111 : mode == 17 ? 102 : 0;
         const uint64_t epoch = mode == 4 ? 0 : 5;
         std::mutex mutex;
@@ -4886,11 +4895,11 @@ BOOST_AUTO_TEST_CASE(confirmed_deposit_fold_uses_native_store_and_preserves_life
                     auto snapshot = bytes(mode != 2);
                     const auto identity = key(5);
                     snapshot.insert(snapshot.end(),identity.begin(),identity.end());
-                    const auto state = bytes(uint32_t{110},block,mode != 7,mode == 8 ? checkpoint : proposal,activation,epoch);
+                    const auto state = bytes(through,through_hash,mode != 7,mode == 8 ? checkpoint : proposal,activation,epoch);
                     snapshot.insert(snapshot.end(),state.begin(),state.end());
                     return snapshot;
                 }
-                case 4: return anchored ? bytes(true,uint32_t{110},mode == 6 ? uint64_t{4} : epoch,explicit_target) : bytes(false);
+                case 4: return anchored ? bytes(true,through,mode == 6 ? uint64_t{4} : epoch,explicit_target) : bytes(false);
                 case 5: return bytes(mode != 10);
                 case 6: {
                     auto lifetime = std::shared_ptr<bool>(&session_live,[](bool* live) { *live = false; });
@@ -4903,13 +4912,15 @@ BOOST_AUTO_TEST_CASE(confirmed_deposit_fold_uses_native_store_and_preserves_life
                 }
                 case 7: return bytes(loaded,mode == 14 ? checkpoint : block,int64_t{mode == 15 ? 1001 : 1000},
                     std::vector<unsigned char>{static_cast<unsigned char>(mode == 16 ? 0x52 : 0x51)});
-                case 8: return bytes(int64_t{0}, std::string{}, false, false, false, uint8_t{0},
-                    uint256{}, uint256{}, uint256{}, uint32_t{mode == 20 ? 11U : 6U});
-                case 9: return mode == 18 ? bytes(false) : bytes(true,mode == 19 ? checkpoint : block);
+                case 8:
+                    if (mode != 20) return mainnet_depth;
+                    return bytes(int64_t{0}, std::string{}, false, false, false, uint8_t{0},
+                        uint256{}, uint256{}, uint256{}, uint32_t{11});
+                case 9: return mode == 18 ? bytes(false) : bytes(true,mode == 19 ? checkpoint : through_hash);
                 case 10: case 11: case 12: case 13: break;
                 case 14:
                     BOOST_CHECK_EQUAL(index,epoch);
-                    if (mode >= 21) throw std::runtime_error(mode == 21 ? "parent deadline expired" :
+                    if (finality_fault) throw std::runtime_error(mode == 21 ? "parent deadline expired" :
                         "authenticated parent replay epoch revoked during deposit validation");
                     break;
                 case 15: error.assign(input.begin(),input.end()); break;
@@ -4940,7 +4951,8 @@ BOOST_AUTO_TEST_CASE(confirmed_deposit_fold_uses_native_store_and_preserves_life
         else if (mode == 18 && !anchored) { expected = 2; }
         else if (mode == 19 && !anchored) { expected = 2; expected_error = "authenticated parent replay cache is stale after a parent reorganization"; }
         else if (mode == 20) { expected = rejected; expected_error = "deposit at parent height 101 does not have 11 confirmations through authenticated parent height 110"; }
-        if (mode >= 21) BOOST_CHECK_THROW(run(0),std::runtime_error);
+        else if (mode == 23) { expected = rejected; expected_error = "deposit at parent height 101 does not have 1 confirmation through authenticated parent height 100"; }
+        if (finality_fault) BOOST_CHECK_THROW(run(0),std::runtime_error);
         else { BOOST_CHECK_EQUAL(run(0),expected); BOOST_CHECK_EQUAL(error,expected_error); }
         BOOST_CHECK(!session_live);
         const auto complete = seen;
@@ -4948,7 +4960,7 @@ BOOST_AUTO_TEST_CASE(confirmed_deposit_fold_uses_native_store_and_preserves_life
             const std::vector<uint32_t> invalidation{17,10,11,12};
             BOOST_CHECK(std::equal(invalidation.begin(),invalidation.end(),complete.end()-invalidation.size()));
         }
-        if (expected == 0 && mode < 21) {
+        if (expected == 0 && !finality_fault) {
             BOOST_REQUIRE_EQUAL(complete.back(),14U);
             BOOST_CHECK_EQUAL(std::count(complete.begin(),complete.end(),9U),anchored ? 0 : 1);
             BOOST_CHECK_EQUAL(std::count(complete.begin(),complete.end(),13U),budget && !anchored ? 1 : 0);
@@ -4990,6 +5002,8 @@ BOOST_AUTO_TEST_CASE(deposit_candidate_fold_preserves_native_scan_cursor_and_lif
         return bytes(true,uint8_t{24},true,proposal,checkpoint,checkpoint,
             uint16_t{2},uint16_t{1},uint16_t{4},uint16_t{3},uint16_t{6},uint16_t{5},version);
     };
+    const auto mainnet = CreateChainParams(ArgsManager{}, ChainType::ELEMENTS);
+    const auto mainnet_depth = PeginConfirmationSnapshot(*mainnet, 0);
     for (unsigned mode = 0; mode <= 11; ++mode) for (int after_index : {-1,63,70,71})
     for (uint32_t depth : {0U,1U,6U,UINT32_MAX}) {
         const auto after = after_index < 0 ? std::nullopt : std::optional{records[after_index].outpoint};
@@ -5044,8 +5058,11 @@ BOOST_AUTO_TEST_CASE(deposit_candidate_fold_preserves_native_scan_cursor_and_lif
                     return bytes(uint64_t{MAX_MONEY});
                 }
                 case 6: scan = {}; BOOST_CHECK(!session_live); break;
-                case 7: BOOST_CHECK(!session_live); return bytes(int64_t{0}, std::string{}, false, false, false, uint8_t{0},
-                    uint256{}, uint256{}, uint256{}, depth);
+                case 7:
+                    BOOST_CHECK(!session_live);
+                    if (depth == 1) return mainnet_depth;
+                    return bytes(int64_t{0}, std::string{}, false, false, false, uint8_t{0},
+                        uint256{}, uint256{}, uint256{}, depth);
                 case 8: return bytes(uint64_t{page.size()});
                 case 9: return bytes(page.at(index).block_height);
                 case 10: selected.push_back(std::move(page.at(index))); break;

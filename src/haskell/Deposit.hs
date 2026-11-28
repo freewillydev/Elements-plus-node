@@ -62,7 +62,7 @@ instance Validation NativeAdmissionFlow where
      [(6,(7,-10)),(7,(finish 6,8)),(8,(finish 6,finish 6))])
     where finish code = 65536 + 256 + 8 + code
 
--- The historical Alpha reader retains its height-specific depth. ECX mainnet uses the depth committed by the child.
+-- Historical Alpha policy and the clamp for an already-selected depth.
 -- Mode 2 clamps an already-selected depth without reading identity facts.
 data ConfirmationPolicy = ConfirmationPolicy Word32 Int64 Word32 (Word32 -> IO Int32)
 requiredConfirmationDepth :: Word32 -> Word32
@@ -114,9 +114,15 @@ confirmationSelection alpha = do
 
 instance Validation ConfirmationSelection where
   type ValidationResult ConfirmationSelection = Int64
-  validate (ConfirmationSelection alpha height (ConfirmationIdentity network elements parent slot genesis parentGenesis manifest configured)) =
-    runIdentity (confirmationPolicy (if alpha then 0 else 1) height configured (pure . fact))
+  validate (ConfirmationSelection alpha height (ConfirmationIdentity network elements parent slot genesis parentGenesis manifest configured))
+    | not alpha && configured == 6 && onSlot24 &&
+      matches genesis "PEGIN_ECX_V2_GENESIS" && matches manifest "PEGIN_ECX_V2_MANIFEST" = 1
+    | otherwise = runIdentity (confirmationPolicy (if alpha then 0 else 1) height configured (pure . fact))
     where
+      -- The launch genesis commits to six. The authenticated deposit index on
+      -- this chain admits a claim as soon as it has replayed its ECX block.
+      onSlot24 = network == C.pack peginIdentityNetwork && elements && parent &&
+        fmap fromIntegral slot == Just peginIdentitySlot && matches parentGenesis "PEGIN_PARENT_GENESIS"
       matches value name = lookup name peginIdentityPins == Just (ParentReplay.hashHex value)
       fact step = fromIntegral . fromEnum $ case step of
         0 -> network == C.pack peginIdentityNetwork

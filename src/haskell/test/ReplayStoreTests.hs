@@ -1,6 +1,7 @@
 {-# LANGUAGE FlexibleInstances, TypeApplications #-}
 module ReplayStoreTests (properties) where
 
+import ConfirmationDepthTests (ecxDepthSnapshot)
 import Control.Monad (when, unless)
 import Control.Exception (SomeException, try)
 import Control.Monad.IO.Class (liftIO)
@@ -1367,8 +1368,8 @@ bootstrapDifferential = once $ ioProperty $ do
 data ConfirmationCase = ConfirmationCase Int Bool Bool Bool Word32 Word32 Word32
   deriving Show
 
-confirmationFrames :: ConfirmationCase -> Word32 -> Word64 -> B.ByteString
-confirmationFrames (ConfirmationCase mode budget snapshot explicit height through depth) step index = case step of
+confirmationFrames :: (Word32 -> B.ByteString) -> ConfirmationCase -> Word32 -> Word64 -> B.ByteString
+confirmationFrames depthSnapshot (ConfirmationCase mode budget snapshot explicit height through depth) step index = case step of
   0 -> flag budget
   1 -> flag (mode /= 1)
   3 -> flag (mode /= 2) <> key <> w through <> hash 8 <>
@@ -1377,7 +1378,7 @@ confirmationFrames (ConfirmationCase mode budget snapshot explicit height throug
   5 -> flag (mode /= 10)
   7 -> record <> hash (if mode == 14 then 9 else 8) <>
     wordLE 8 (if mode == 15 then 101 else 100) <> B.pack [1,if mode == 16 then 52 else 51]
-  8 -> confirmationDepthSnapshot depth
+  8 -> depthSnapshot depth
   9 -> if mode == 18 then flag False else flag True <> hash (if mode == 19 then 9 else 8)
   16 -> if mode == 3 then B.init key <> B.singleton 9 else key
   18 -> wordLE 8 (if mode == 5 then 4 else epoch)
@@ -1422,12 +1423,12 @@ confirmationTrace step input = case step of
 confirmationProgram :: DSL (ParentCache.ConfirmedDeposit ())
 confirmationProgram = ParentCache.AuthenticateConfirmation (ParentCache.MatchConfirmation ParentCache.ReadConfirmation)
 
-runConfirmation :: ConfirmationCase -> Int -> Bool -> IO (Either SomeException Int32,[(Word32,Word64,B.ByteString,B.ByteString)])
-runConfirmation config bad fault = do
+runConfirmation :: (Word32 -> B.ByteString) -> ConfirmationCase -> Int -> Bool -> IO (Either SomeException Int32,[(Word32,Word64,B.ByteString,B.ByteString)])
+runConfirmation depthSnapshot config bad fault = do
   calls <- newIORef []
   let native step index input = do
         n <- length <$> readIORef calls
-        let reply = confirmationFrames config step index
+        let reply = confirmationFrames depthSnapshot config step index
         modifyIORef' calls (++[(step,index,input,reply)])
         when (n == bad && fault) (fail "confirmation callback fault")
         pure (if n == bad then B.snoc reply 0 else reply)
@@ -1486,7 +1487,8 @@ referenceConfirmation (ConfirmationCase mode budget snapshot explicit height thr
         28 -> record ("native deposit at parent height " ++ show height ++ " predates Elements proposal activation at height " ++ show activation)
         30 -> yes (toInteger through-toInteger height+1 >= toInteger required)
         31 -> record ("deposit at parent height " ++ show height ++ " does not have " ++ show required ++
-          " confirmations through authenticated parent height " ++ show through)
+          (if required == 1 then " confirmation" else " confirmations") ++
+          " through authenticated parent height " ++ show through)
         32 -> yes (not anchored)
         33 -> record "parent" >> yes (mode /= 18)
         34 -> yes (mode /= 19)
@@ -1504,7 +1506,7 @@ referenceConfirmation (ConfirmationCase mode budget snapshot explicit height thr
 confirmationDifferential :: Property
 confirmationDifferential = forAll scenario $ \config -> ioProperty $ do
   (expected,effects) <- referenceConfirmation config
-  (actual,seen) <- runConfirmation config (-1) False
+  (actual,seen) <- runConfirmation confirmationDepthSnapshot config (-1) False
   pure $ counterexample (show (actual,seen)) $ conjoin
     [either (const False) (==expected) actual === True,
      concat [confirmationTrace step input | (step,_,input,_) <- seen] === effects]
@@ -1525,9 +1527,9 @@ confirmationFold = once $ ioProperty $ do
       wrongIndex = interpret (SomeOperation (ParentCache.ConfirmedDeposit 1000 undefined :: ParentCache.ConfirmedDeposit ParentCache.ConfirmationView))
         (undefined :: DSL (ParentCache.ConfirmedDeposit ()))
   cases <- mapM (\config -> do
-    (good,calls) <- runConfirmation config (-1) False
+    (good,calls) <- runConfirmation confirmationDepthSnapshot config (-1) False
     faults <- mapM (\(at,fault) -> do
-      (result,seen) <- runConfirmation config at fault
+      (result,seen) <- runConfirmation confirmationDepthSnapshot config at fault
       pure $ counterexample (show (at,fault,result,seen)) $ conjoin
         [property (either (const True) (<0) result), seen === take (at+1) calls])
       [(at,fault) | (at,(step,_,_,_)) <- zip [0..] calls, step < 100 && step /= 17, fault <- [False,True]]
@@ -1540,9 +1542,9 @@ data CandidateCase = CandidateCase Int Word32 Word32 Word32 [Word32] Int derivin
 candidateProgram :: DSL (ParentCache.DepositCandidates ())
 candidateProgram = ParentCache.FilterCandidates (ParentCache.ScanCandidates ParentCache.ReadCandidateSnapshot)
 
-runCandidates :: CandidateCase -> Int -> Bool
+runCandidates :: (Word32 -> B.ByteString) -> CandidateCase -> Int -> Bool
   -> IO (Either SomeException Int32, [Int], Maybe Int, [String], [(Word32,Word64)])
-runCandidates (CandidateCase mode through activation depth heights after) bad throwing = do
+runCandidates depthSnapshot (CandidateCase mode through activation depth heights after) bad throwing = do
   calls <- newIORef []
   position <- newIORef (max 0 after)
   staged <- newIORef []
@@ -1593,7 +1595,7 @@ runCandidates (CandidateCase mode through activation depth heights after) bad th
           4 -> pure (wordLE 8 (if mode == 6 then 4 else 5))
           5 -> pure (wordLE 8 1000)
           6 -> pure B.empty
-          7 -> pure (confirmationDepthSnapshot depth)
+          7 -> pure (depthSnapshot depth)
           8 -> wordLE 8 . fromIntegral . length <$> readIORef page
           9 -> do entries <- readIORef page; pure (w (heights !! (entries !! fromIntegral index)))
           10 -> do entries <- readIORef page; modifyIORef' selected (++[entries !! fromIntegral index]); pure B.empty
@@ -1607,9 +1609,35 @@ runCandidates (CandidateCase mode through activation depth heights after) bad th
     execute (ParentCache.DepositCandidates native) candidateProgram
   (,,,,) result <$> readIORef selected <*> readIORef publishedCursor <*> readIORef messages <*> readIORef calls
 
+-- Exercise the production discovery and verification paths against the same
+-- pinned child as a node. Native callers supply authenticated state and a
+-- replay-derived deposit record. These cases vary one of those facts at a time.
+ecxDepositAtTip :: Property
+ecxDepositAtTip = once $ ioProperty $ do
+  let through = 100
+      height = 100
+      configured = 6
+      candidates = CandidateCase 0 through height configured [height-1,height,height+1] (-1)
+  (scanned,selected,_,messages,_) <- runCandidates ecxDepthSnapshot candidates (-1) False
+  checks <- mapM (\(mode,depositHeight,expected,message) -> do
+    let config = ConfirmationCase mode False False False depositHeight through configured
+    (status,calls) <- runConfirmation ecxDepthSnapshot config (-1) False
+    let errors = [C.unpack input | (15,_,input,_) <- calls]
+        published = any (\(step,_,_,_) -> step == 14) calls
+    pure $ counterexample (show (mode,depositHeight,status,errors)) $ conjoin
+      [either (const (-1)) id status === expected,errors === message,published === (expected == 0)])
+    [(0,height,0,[]),
+     (0,height+1,2,["deposit at parent height 101 does not have 1 confirmation through authenticated parent height 100"]),
+     (11,height,2,["deposit is not present in the currently warmed parent replay snapshot"]),
+     (14,height,2,[mismatch]),(15,height,2,[mismatch]),(16,height,2,[mismatch]),
+     (19,height,2,["authenticated parent replay cache is stale after a parent reorganization"])]
+  pure $ conjoin ([either (const (-1)) id scanned === 1,selected === [1],messages === []] ++ checks)
+  where
+    mismatch = "deposit does not exactly match the genesis-replay-derived canonical CTIP increase"
+
 candidateDifferential :: Property
 candidateDifferential = forAll scenario $ \config@(CandidateCase mode through activation depth heights after) -> ioProperty $ do
-  (result,selected,cursor,messages,calls) <- runCandidates config (-1) False
+  (result,selected,cursor,messages,calls) <- runCandidates confirmationDepthSnapshot config (-1) False
   let remaining = [max 0 (after+1)..length heights-1]
       page = take 64 remaining
       unavailable = mode `elem` [1..6]
@@ -1646,9 +1674,9 @@ candidateFoldAndFaults = once $ ioProperty $ do
       wrongIndex = interpret (SomeOperation (ParentCache.DepositCandidates undefined :: ParentCache.DepositCandidates ParentCache.CandidateSnapshot))
         (undefined :: DSL (ParentCache.DepositCandidates ()))
   cases <- mapM (\config -> do
-    (_,_,_,_,calls) <- runCandidates config (-1) False
+    (_,_,_,_,calls) <- runCandidates confirmationDepthSnapshot config (-1) False
     faults <- mapM (\(at,throwing) -> do
-      (result,_,_,_,seen) <- runCandidates config at throwing
+      (result,_,_,_,seen) <- runCandidates confirmationDepthSnapshot config at throwing
       let (step,_) = calls !! at
           tails | step >= 100 && step < 143 = [[(143,4),(6,0)],[(6,0)]]
                 | step == 143 = [[(6,0)]]
@@ -1688,6 +1716,7 @@ properties =
   , ("Parent launch / strict framing, truncation, faults and lazy mismatch",launchFraming)
   , ("Deposit admission / generated identities match scalar decisions and effects",withMaxSuccess 10000 admissionGenerated)
   , ("Deposit admission / strict framing, truncation, faults and lazy mismatch",admissionFraming)
+  , ("ECX native deposit / first confirmed CTIP increase, future block and reorganization",ecxDepositAtTip)
   , ("Confirmed deposit / indexed fold matches scalar policy and effects",withMaxSuccess 10000 confirmationDifferential)
   , ("Confirmed deposit / class fold, typed continuation, framing and lazy mismatch",confirmationFold)
   , ("Deposit candidates / generated eligibility, unfiltered cursor and ordered rejection",withMaxSuccess 10000 candidateDifferential)
