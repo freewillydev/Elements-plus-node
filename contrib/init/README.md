@@ -33,3 +33,10 @@ startup timeout. Check the parent and relay logs if this persists.
 On a quiet chain, compare the child tip hash, height, parent commitment and
 replay state with a trusted peer before diagnosing a stale-tip initial
 download warning. Do not reset chain data to recover from a parent warmup.
+
+If an independently verified v2 tip is older than the default threshold,
+`maxtipage=604800` in `elements.conf` allows up to seven days between child
+blocks at startup. This is a local initial-download setting. A node can then
+report ready despite missing a more recent block. Compare the child hash
+and its ECX anchor on both endpoints before enabling a producer. Keep the
+default on chains that do not need the wider window.
